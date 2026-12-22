@@ -24,6 +24,7 @@ Stack: Go 1.27 + Wails v2.17.4 (the system's own web view: WebView2 on Windows, 
 - Events Go->JS: `doc:external` (disk content changed, file watched by 1 s mtime+size poll, then hash compare), `app:closing` (JS must flush then call ConfirmClose; Go shows a native "close anyway?" dialog if no answer in 5 s or a save fails).
   `menu` (macOS File menu: `open`, `save`, `saveAs`).
 - Data folder: `%LOCALAPPDATA%\Meadow` on Windows, `~/Library/Application Support/Meadow` on macOS.
+- Mermaid: `/mermaid.js` is `frontend/vendor/mermaid.min.js.gz` (the npm package's `dist/mermaid.min.js`), unpacked on request. The page asks for it only when a diagram comes on screen. `src/ui/diagram.js`: the block stays an ordinary code block; the drawing sits in a shadow root and never reaches the document; the code shows while the caret is in it. Strict mode: no scripts, no click handlers.
 - Local images: `/local-image?src=<urlencoded src>` resolved against the document's folder; image extensions only (png jpg jpeg gif webp bmp svg ico avif), served with nosniff and a CSP that disables scripts.
 
 ## Markdown engine (`frontend/src/md/`, no DOM needed, runs in node)

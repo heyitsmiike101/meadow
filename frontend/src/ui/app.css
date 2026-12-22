@@ -176,6 +176,22 @@ button:disabled { opacity: .4; cursor: default; }
 .code-lang { font-size: 9px; letter-spacing: .04em; text-transform: uppercase; color: var(--text-dim); pointer-events: none; }
 .code-copy { min-height: 20px; height: 20px; font-size: 10px; padding: 0 6px; color: var(--text-dim); opacity: 0; }
 .codewrap:hover .code-copy, .code-copy:focus-visible { opacity: 1; }
+
+/* A diagram shows its drawing; its code shows while the caret is in it, when it does not draw, or for a find hit. */
+.diagram { border: 1px solid var(--border); border-radius: 6px; padding: 10px; }
+.diagram pre { display: none; margin-bottom: 10px; }
+.diagram.is-editing pre, .diagram[data-broken] pre, .diagram:has(.find-hit.is-current) pre { display: block; }
+.diagram > .code-tools { z-index: 1; }
+.diagram:not(.is-editing) .code-lang { display: none; }
+.diagram-edit { min-height: 20px; height: 20px; font-size: 10px; padding: 0 8px; opacity: 0; }
+.diagram-edit::before { content: "Edit"; }
+.diagram.is-editing .diagram-edit::before { content: "Done"; }
+.diagram:hover .diagram-edit, .diagram.is-editing .diagram-edit, .diagram-edit:focus-visible { opacity: 1; }
+.diagram-error { color: var(--skip); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.diagram-error:empty { display: none; }
+.diagram[data-broken] .diagram-view { opacity: .4; }
+.diagram[data-broken]:not(.is-editing) .diagram-view { display: none; }
+.diagram-bench { position: fixed; left: -10000px; top: 0; width: 1200px; visibility: hidden; }
 .hl-com { color: var(--text-dim); font-style: italic; }
 .hl-str { color: #46b06a; }
 .hl-num { color: var(--fair); }

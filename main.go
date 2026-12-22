@@ -46,7 +46,7 @@ func windowOptions(app *App, path string) *options.App {
 		MinHeight:        minHeight,
 		WindowStartState: state,
 		BackgroundColour: options.NewRGB(0x0f, 0x10, 0x12),
-		AssetServer:      &assetserver.Options{Assets: assets, Handler: imageHandler(app.docDir)},
+		AssetServer:      &assetserver.Options{Assets: assets, Handler: assetHandler(app.docDir)},
 		OnStartup:        app.startup,
 		OnBeforeClose:    func(context.Context) bool { return app.beforeClose() },
 		Bind:             []any{app},

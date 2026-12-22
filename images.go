@@ -1,6 +1,8 @@
 package main
 
 import (
+	"compress/gzip"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,6 +15,30 @@ var imageTypes = map[string]string{
 	".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
 	".webp": "image/webp", ".bmp": "image/bmp", ".svg": "image/svg+xml", ".ico": "image/x-icon",
 	".avif": "image/avif",
+}
+
+// assetHandler serves what is not a plain file in frontend/dist: the diagram library, kept compressed, and local images.
+func assetHandler(docDir func() string) http.Handler {
+	images := imageHandler(docDir)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/mermaid.js" {
+			images.ServeHTTP(w, r)
+			return
+		}
+		f, err := assets.Open("frontend/dist/mermaid.min.js.gz")
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		defer f.Close()
+		library, err := gzip.NewReader(f)
+		if err != nil {
+			http.Error(w, "unreadable", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		_, _ = io.Copy(w, library)
+	})
 }
 
 // imageHandler serves /local-image?src=... for images the document refers to.

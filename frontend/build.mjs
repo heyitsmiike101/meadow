@@ -15,6 +15,8 @@ const common = { bundle: true, minify: true, charset: 'utf8', target: ['chrome12
 await build({ ...common, entryPoints: [path.join(root, 'src/ui/main.js')], outfile: path.join(dist, 'app.js'), format: 'iife', define: { 'process.env.NODE_ENV': '"production"' } })
 await build({ ...common, entryPoints: [path.join(root, 'src/ui/app.css')], outfile: path.join(dist, 'app.css') })
 await copyFile(path.join(root, 'index.html'), path.join(dist, 'index.html'))
+// Kept compressed; images.go unpacks it when a document has a diagram.
+await copyFile(path.join(root, 'vendor/mermaid.min.js.gz'), path.join(dist, 'mermaid.min.js.gz'))
 
 const size = async (f) => ((await stat(path.join(dist, f))).size / 1024).toFixed(0) + ' KB'
 console.log(`dist: app.js ${await size('app.js')}, app.css ${await size('app.css')}`)

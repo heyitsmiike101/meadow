@@ -66,6 +66,14 @@ try {
     await a.page.keyboard.press('Control+/'); await a.page.locator('textarea').first().focus(); await a.page.keyboard.press('Control+Home'); await a.page.keyboard.type('rawtest ')
     await until(() => bytes(f).includes('rawtest'), 'autosave'); assert.equal(bytes(f).toString(), 'rawtest ' + b0.toString()); await close(a)
   })
+  await step('a diagram draws, its code edits and saves', async () => {
+    const f = 'diagram.md', code = '# D\n\n```mermaid\nflowchart LR\n  A[Garden] --> B[Gate]\n```\n'
+    writeFileSync(F(f), code)
+    const a = await open(F(f)), has = (t) => until(() => a.page.evaluate((x) => document.querySelector('.diagram-view').shadowRoot.querySelector('svg')?.textContent.includes(x), t), t)
+    await has('Garden'); await a.page.dblclick('.diagram-view'); await a.page.keyboard.press('End'); await a.page.keyboard.press('Enter'); await a.page.keyboard.type('Gate2 --> C[Pond]')
+    await has('Pond'); await a.page.screenshot({ path: join(shots, 'app-diagram.png') }); await close(a)
+    assert.equal(bytes(f).toString(), code.replace('LR\n', 'LR\nGate2 --> C[Pond]\n'))
+  })
   await step('external change reloads', async () => {
     const f = 'main.md', a = await open(F(f)); writeFileSync(F(f), bytes(f).toString() + '\nExternal line here.\n')
     await until(() => a.page.getByText('External line here.').count(), 'reload'); await close(a)

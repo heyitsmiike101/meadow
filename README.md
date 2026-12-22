@@ -7,6 +7,8 @@ the system, so nothing else is bundled.
 ## What it does
 - Formatted view by default, with toolbar, `/` block menu, to-do lists, tables and code blocks. Raw view edits the file
   text directly.
+- Mermaid diagrams (```` ```mermaid ````) show as drawings. Double-click, right-click or **Edit** opens the code above a live
+  drawing; `/mermaid` adds one.
 - Autosaves about a second after you stop typing. Only the blocks you change are rewritten; encoding, BOM and line
   endings are kept. Opening and closing a file writes nothing.
 - If another program changes the file, it reloads it, or asks which version to keep when you have unsaved edits.

@@ -1,5 +1,6 @@
 // Node views for code blocks, raw blocks and images.
 import { langOf } from './plugins.js'
+import { diagramParts, isDiagram } from './diagram.js'
 
 const el = (tag, cls, text) => {
   const node = document.createElement(tag)
@@ -16,7 +17,7 @@ export function imageUrl(src) {
   return '/local-image?src=' + encodeURIComponent(src)
 }
 
-function codeBlock(node) {
+function codeBlock(node, view, getPos) {
   let current = node
   const dom = el('div', 'codewrap')
   const tools = el('div', 'code-tools')
@@ -43,16 +44,19 @@ function codeBlock(node) {
   code.spellcheck = false
   pre.append(code)
   dom.append(tools, pre)
+  const diagram = isDiagram(node) ? diagramParts({ dom, tools, pre, code: () => current.textContent, view, getPos }) : null
   return {
     dom,
     contentDOM: code,
     update(next) {
-      if (next.type !== current.type) return false
+      if (next.type !== current.type || isDiagram(next) !== Boolean(diagram)) return false
       current = next
       lang.textContent = langOf(next)
+      diagram?.changed()
       return true
     },
-    stopEvent: (e) => tools.contains(e.target),
+    stopEvent: (e) => tools.contains(e.target) || Boolean(diagram?.owns(e.target)),
+    destroy: () => diagram?.destroy(),
     ignoreMutation: (m) => m.type !== 'selection' && !code.contains(m.target),
   }
 }

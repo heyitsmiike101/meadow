@@ -10,7 +10,7 @@ test('slash menu: filter, arrows, Enter, Escape', async () => {
   await page.keyboard.press('Enter')
   await page.keyboard.type('/')
   assert.deepEqual(await page.locator('#slash-menu button').evaluateAll((b) => b.map((x) => x.dataset.block)),
-    ['text', 'h1', 'h2', 'h3', 'bullet', 'number', 'task', 'quote', 'codeblock', 'table', 'divider', 'link'])
+    ['text', 'h1', 'h2', 'h3', 'bullet', 'number', 'task', 'quote', 'codeblock', 'mermaid', 'table', 'divider', 'link'])
   await page.keyboard.type('head')
   assert.equal(await page.locator('#slash-menu button').count(), 3)
   await page.keyboard.press('ArrowDown')

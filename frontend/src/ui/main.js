@@ -6,6 +6,7 @@ import { createEngine, loadDocument } from '../md/engine.js'
 import { bridge } from './bridge.js'
 import { highlightPlugin, findPlugin, findKey, searchDoc, searchText } from './plugins.js'
 import { nodeViews, imageUrl } from './views.js'
+import { STARTER, besideDiagram, closeDiagram, diagramPlugin, isDiagram, openDiagram } from './diagram.js'
 import { createSidebar, samePath } from './sidebar.js'
 import { MAC, keys } from './platform.js'
 
@@ -85,6 +86,7 @@ const editor = new Editor({
 editor.view.setProps({ nodeViews: { ...editor.extensionManager.nodeViews, ...nodeViews } })
 editor.registerPlugin(highlightPlugin)
 editor.registerPlugin(findPlugin)
+editor.registerPlugin(diagramPlugin, (own, rest) => [own, ...rest])
 const engine = createEngine(editor.schema)
 
 // ---------------------------------------------------------------- document state
@@ -243,11 +245,11 @@ function focusStart() {
   let at = null
   state.doc.descendants((node, pos) => {
     if (at !== null) return false
-    if (node.isTextblock && node.type.name !== 'rawBlock') at = pos + 1
+    if (node.isTextblock && node.type.name !== 'rawBlock' && !isDiagram(node)) at = pos + 1
     return at === null
   })
   const selection = at === null ? TextSelection.atStart(state.doc) : TextSelection.create(state.doc, at)
-  editor.view.dispatch(state.tr.setSelection(selection))
+  editor.view.dispatch(state.tr.setSelection(besideDiagram(state.doc, selection)))
   editor.view.focus() // writes the caret to the page too, without scrolling
 }
 
@@ -315,7 +317,7 @@ function caretToTop() {
   const found = editor.view.posAtCoords({ left: box.left + 30, top: Math.max(box.top, top) + 40 })
   if (!found) return
   const { state } = editor
-  editor.view.dispatch(state.tr.setSelection(TextSelection.near(state.doc.resolve(found.pos))))
+  editor.view.dispatch(state.tr.setSelection(besideDiagram(state.doc, TextSelection.near(state.doc.resolve(found.pos)))))
 }
 
 // ---------------------------------------------------------------- commands
@@ -346,6 +348,7 @@ const COMMANDS = {
   task: () => chain().toggleTaskList().run(),
   quote: () => chain().toggleBlockquote().run(),
   codeblock: () => chain().toggleCodeBlock().run(),
+  mermaid: () => insertDiagram(),
   table: () => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
   divider: () => chain().setHorizontalRule().run(),
   link: () => openLinkDialog('link'),
@@ -370,6 +373,22 @@ function isOn(name) {
     case 'codeblock': return editor.isActive('codeBlock')
     default: return false
   }
+}
+
+// A starter diagram in place of the empty line, or below a line with text; its code is selected, ready to type over.
+function insertDiagram() {
+  const { state } = editor
+  const { $from } = state.selection
+  const node = state.schema.nodes.codeBlock.create({ language: 'mermaid' }, state.schema.text(STARTER))
+  const around = $from.node(-1)
+  const index = $from.index(-1)
+  const swap = !$from.parent.content.size && around.canReplaceWith(index, index + 1, node.type)
+  if (!swap && !around.canReplaceWith(index + 1, index + 1, node.type)) return toast('A diagram does not fit here.')
+  const at = swap ? $from.before() : $from.after()
+  const tr = swap ? state.tr.replaceWith(at, $from.after(), node) : state.tr.insert(at, node)
+  tr.setSelection(TextSelection.create(tr.doc, at + 1, at + 1 + STARTER.length))
+  editor.view.dispatch(tr.scrollIntoView())
+  editor.view.focus()
 }
 
 function openLinkDialog(kind) {
@@ -469,6 +488,7 @@ const BLOCKS = [
   ['task', 'To-do list', '☐ task'],
   ['quote', 'Quote', 'Indented'],
   ['codeblock', 'Code block', '```'],
+  ['mermaid', 'Diagram', 'Mermaid'],
   ['table', 'Table', '3 x 3, Tab moves'],
   ['divider', 'Divider', 'Horizontal rule'],
   ['link', 'Link', 'Ctrl+K'],
@@ -612,13 +632,20 @@ function closeMenu() {
 }
 
 function openMenu() {
-  const menu = $('more-menu')
   const items = [
     ['Open…', 'Ctrl+O', () => bridge.OpenDialog()],
     ['Save as…', 'Ctrl+Shift+S', saveAs],
     ['Find', 'Ctrl+F', openFind],
   ]
   if (bridge.has('ShowInFolder') && meta.path) items.push(['Show in folder', '', () => bridge.call('ShowInFolder')])
+  showMenu(items)
+  $('more').setAttribute('aria-expanded', 'true')
+  const at = $('more').getBoundingClientRect()
+  place($('more-menu'), at.right - $('more-menu').offsetWidth, at.bottom + 4)
+}
+
+function showMenu(items) {
+  const menu = $('more-menu')
   menu.replaceChildren(...items.map(([label, shortcut, action]) => {
     const button = document.createElement('button')
     button.type = 'button'
@@ -633,9 +660,6 @@ function openMenu() {
     return button
   }))
   menu.hidden = false
-  $('more').setAttribute('aria-expanded', 'true')
-  const at = $('more').getBoundingClientRect()
-  place(menu, at.right - menu.offsetWidth, at.bottom + 4)
   menu.querySelector('button').focus()
 }
 
@@ -780,6 +804,21 @@ for (const type of ['click', 'auxclick']) {
     if (error) toast(error)
   }, true)
 }
+host.addEventListener('diagram-link', async (e) => {
+  const error = await bridge.OpenLink(e.detail)
+  if (error) toast(error)
+})
+host.addEventListener('diagram-menu', ({ detail: { pos, x, y } }) => {
+  if (!editor.isEditable) return
+  showMenu([
+    ['Edit diagram', '', () => openDiagram(editor.view, pos)],
+    ['Delete diagram', '', () => {
+      const node = editor.state.doc.nodeAt(pos)
+      if (isDiagram(node)) chain().deleteRange({ from: pos, to: pos + node.nodeSize }).run()
+    }],
+  ])
+  place($('more-menu'), x, y, y)
+})
 host.addEventListener('mouseover', (e) => {
   const anchor = e.target.closest?.('a')
   if (anchor) host.title = `${keys('Ctrl+click')} to open ${anchor.getAttribute('href') || 'link'}`
@@ -813,7 +852,7 @@ function handleKey(e) {
   if (e.key === 'Escape') {
     if (!$('more-menu').hidden) { closeMenu(); $('more').focus(); return true }
     if (!$('findbar').hidden) { closeFind(); return true }
-    return false
+    return view === 'formatted' && editor.view.hasFocus() && closeDiagram(editor.view)
   }
   if (e.key === 'Enter' && e.target === $('find-input')) { step(e.shiftKey ? -1 : 1); return true }
   if (!$('more-menu').hidden && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {

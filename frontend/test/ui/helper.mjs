@@ -3,6 +3,7 @@
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
+import { gunzipSync } from 'node:zlib'
 import path from 'node:path'
 import { after, before, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
@@ -24,6 +25,11 @@ export function harness() {
         ;(ctx.imageRequests ||= []).push(src)
         if (src.includes('missing') || src === 'x') return res.writeHead(404).end()
         return res.writeHead(200, { 'content-type': 'image/svg+xml' }).end(PICTURE)
+      }
+      if (url.pathname === '/mermaid.js') {
+        ctx.libraryLoads = (ctx.libraryLoads || 0) + 1
+        const packed = await readFile(path.join(dist, 'mermaid.min.js.gz'))
+        return res.writeHead(200, { 'content-type': 'text/javascript' }).end(gunzipSync(packed))
       }
       const name = url.pathname === '/' ? 'index.html' : path.basename(url.pathname)
       if (name === 'favicon.ico') return res.writeHead(204).end()
