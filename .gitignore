@@ -1,0 +1,13 @@
+node_modules/
+build/bin/
+frontend/dist/*
+!frontend/dist/.gitkeep
+test-output/
+.gate/
+BRAIN.md
+CLAUDE.md
+CONTEXT.md
+*.log
+build/wailsjs/
+*.exe
+.DS_Store

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "Meadow",
+  "outputfilename": "Meadow",
+  "frontend:install": "npm install",
+  "frontend:build": "npm run build",
+  "wailsjsdir": "./build/wailsjs",
+  "info": {
+    "companyName": "Meadow",
+    "productName": "Meadow",
+    "productVersion": "1.0.0",
+    "copyright": "Copyright (c) 2026 heyitsmiike101",
+    "comments": "Markdown editor"
+  }
+}

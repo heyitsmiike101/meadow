@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:,">
+  <title>Meadow</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="topbar">
+  <button type="button" id="sidebar-toggle" class="icon-btn" aria-label="Folder sidebar" aria-pressed="false" aria-controls="sidebar" title="Folder sidebar (Ctrl+Shift+E)"><svg class="note-toolbar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg></button>
+  <div class="note-toolbar" role="toolbar" aria-label="Formatting">
+      <button type="button" tabindex="-1" data-md="bold" title="Bold (Ctrl+B)" aria-label="Bold" aria-pressed="false"><strong>B</strong></button>
+      <button type="button" tabindex="-1" data-md="italic" title="Italic (Ctrl+I)" aria-label="Italic" aria-pressed="false"><em>I</em></button>
+      <button type="button" tabindex="-1" data-md="strike" title="Strikethrough (Ctrl+Shift+X)" aria-label="Strikethrough" aria-pressed="false"><s>S</s></button>
+      <span class="note-toolbar-sep"></span>
+      <button type="button" tabindex="-1" data-md="h1" title="Heading 1 (Ctrl+Shift+1)" aria-label="Heading 1" aria-pressed="false">H1</button>
+      <button type="button" tabindex="-1" data-md="h2" title="Heading 2 (Ctrl+Shift+2)" aria-label="Heading 2" aria-pressed="false">H2</button>
+      <button type="button" tabindex="-1" data-md="h3" title="Heading 3 (Ctrl+Shift+3)" aria-label="Heading 3" aria-pressed="false">H3</button>
+      <span class="note-toolbar-sep"></span>
+      <button type="button" tabindex="-1" data-md="text" title="Paragraph (Ctrl+Shift+0)" aria-label="Paragraph" aria-pressed="false"><svg class="note-toolbar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 4v16"/><path d="M17 4v16"/><path d="M19 4H9.5a4.5 4.5 0 0 0 0 9H13"/></svg></button>
+      <button type="button" tabindex="-1" data-md="bullet" title="Bulleted list (Ctrl+Shift+5)" aria-label="Bulleted list" aria-pressed="false"><svg class="note-toolbar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="9" y1="6" x2="21" y2="6"/><line x1="9" y1="12" x2="21" y2="12"/><line x1="9" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg></button>
+      <button type="button" tabindex="-1" data-md="number" title="Numbered list (Ctrl+Shift+6)" aria-label="Numbered list" aria-pressed="false">1.</button>
+      <button type="button" tabindex="-1" data-md="task" title="To-do list (Ctrl+Shift+4)" aria-label="To-do list" aria-pressed="false"><svg class="note-toolbar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 12l3 3 6-6"/></svg></button>
+      <span class="note-toolbar-sep"></span>
+      <button type="button" tabindex="-1" data-md="quote" title="Quote (Ctrl+Shift+7)" aria-label="Quote" aria-pressed="false"><svg class="note-toolbar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6H5a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h3v2a2 2 0 0 1-2 2"/><path d="M19 6h-4a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h3v2a2 2 0 0 1-2 2"/></svg></button>
+      <button type="button" tabindex="-1" data-md="codeblock" title="Code block (Ctrl+Shift+8)" aria-label="Code block" aria-pressed="false"><svg class="note-toolbar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 6 22 12 16 18"/><polyline points="8 18 2 12 8 6"/></svg></button>
+      <button type="button" tabindex="-1" data-md="code" title="Inline code (Ctrl+E)" aria-label="Inline code" aria-pressed="false"><code>a</code></button>
+      <button type="button" tabindex="-1" data-md="link" title="Link (Ctrl+K)" aria-label="Link" aria-pressed="false">Link</button>
+      <button type="button" tabindex="-1" data-md="image" title="Insert an image link" aria-label="Insert an image link" aria-pressed="false">Img</button>
+  </div>
+  <div class="topbar-right">
+    <span id="ro-chip" class="chip" hidden>Read only</span>
+    <span id="save-state" role="status" aria-live="polite">Saved</span>
+    <div class="seg" role="group" aria-label="View">
+      <button type="button" id="view-formatted" aria-pressed="true" title="Formatted view (Ctrl+/)">Formatted</button>
+      <button type="button" id="view-raw" aria-pressed="false" title="Raw file (Ctrl+/)">Raw</button>
+    </div>
+    <button type="button" id="more" class="more" aria-label="More" title="More" aria-haspopup="menu" aria-expanded="false">&#8230;</button>
+  </div>
+</header>
+<div id="workspace">
+<aside id="sidebar" aria-label="Folder" hidden>
+  <div class="side-head">
+    <span id="side-name"></span>
+      <button type="button" id="side-up" class="icon-btn" aria-label="Up to parent folder" title="Up to parent folder"><svg class="note-toolbar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg></button>
+      <button type="button" id="side-choose" class="icon-btn" aria-label="Choose folder" title="Choose folder"><svg class="note-toolbar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1z"/><path d="M12 11v5"/><path d="M9.5 13.5h5"/></svg></button>
+      <button type="button" id="side-refresh" class="icon-btn" aria-label="Refresh" title="Refresh"><svg class="note-toolbar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button>
+      <button type="button" id="side-collapse" class="icon-btn" aria-label="Collapse sidebar" title="Collapse sidebar"><svg class="note-toolbar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+  </div>
+  <div id="side-tree" role="tree" aria-label="Files"></div>
+  <p id="side-empty" hidden></p>
+  <div id="side-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Sidebar width" aria-valuemin="180" aria-valuemax="500"></div>
+</aside>
+<div id="doc-column">
+<div id="conflict" class="bar" role="alert" hidden>
+  <span>This file changed on disk.</span>
+  <button type="button" id="conflict-load">Load the disk version</button>
+  <button type="button" id="conflict-keep">Keep mine</button>
+</div>
+<div id="findbar" class="bar" role="search" hidden>
+  <input id="find-input" type="text" placeholder="Find" aria-label="Find in document" spellcheck="false" autocomplete="off">
+  <span id="find-count" aria-live="polite"></span>
+  <button type="button" id="find-prev" aria-label="Previous match" title="Previous (Shift+Enter)">&#8593;</button>
+  <button type="button" id="find-next" aria-label="Next match" title="Next (Enter)">&#8595;</button>
+  <button type="button" id="find-close" aria-label="Close find" title="Close (Esc)">&#10005;</button>
+</div>
+<main id="stage">
+  <div id="scroll"><div id="editor" class="column"></div></div>
+  <div id="rawwrap" hidden>
+    <div id="raw-backdrop" aria-hidden="true" hidden></div>
+    <textarea id="raw" aria-label="Raw markdown" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"></textarea>
+  </div>
+  <div id="message" role="alert" hidden></div>
+</main>
+</div>
+</div>
+<div id="more-menu" class="pop" role="menu" hidden></div>
+<div id="slash-menu" class="pop note-slash" role="listbox" aria-label="Blocks" hidden></div>
+<div id="float-bar" class="note-float-bar" role="toolbar" aria-label="Selection formatting" hidden>
+  <button type="button" data-md="bold" title="Bold (Ctrl+B)" aria-label="Bold"><strong>B</strong></button>
+  <button type="button" data-md="italic" title="Italic (Ctrl+I)" aria-label="Italic"><em>I</em></button>
+  <button type="button" data-md="strike" title="Strikethrough (Ctrl+Shift+X)" aria-label="Strikethrough"><s>S</s></button>
+  <button type="button" data-md="code" title="Inline code (Ctrl+E)" aria-label="Inline code"><code>a</code></button>
+  <button type="button" data-md="link" title="Link (Ctrl+K)" aria-label="Link">Link</button>
+</div>
+<div id="table-bar" class="note-float-bar" role="toolbar" aria-label="Table" hidden>
+  <button type="button" data-table="addRowAfter" title="Add row below">+ Row</button>
+  <button type="button" data-table="addColumnAfter" title="Add column right">+ Column</button>
+  <span class="note-float-sep"></span>
+  <button type="button" data-table="deleteRow" title="Delete this row">&#8722; Row</button>
+  <button type="button" data-table="deleteColumn" title="Delete this column">&#8722; Column</button>
+  <span class="note-float-sep"></span>
+  <button type="button" data-table="deleteTable" title="Delete table">Delete table</button>
+</div>
+<dialog id="link-dialog">
+  <form method="dialog">
+    <label id="link-label" for="link-url">Link address</label>
+    <input id="link-url" type="text" spellcheck="false" autocomplete="off" placeholder="https://">
+    <div class="actions">
+      <button value="ok" class="primary" style="order:4">Apply</button>
+      <button value="remove" id="link-remove" style="order:1">Remove link</button>
+      <span class="grow" style="order:2"></span>
+      <button value="cancel" style="order:3">Cancel</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="close-dialog">
+  <form method="dialog">
+    <p>Save this document before closing?</p>
+    <div class="actions">
+      <button value="discard">Discard</button>
+      <span class="grow"></span>
+      <button value="cancel">Cancel</button>
+      <button value="save" class="primary" autofocus>Save</button>
+    </div>
+  </form>
+</dialog>
+<div id="toast" role="alert" hidden></div>
+<script src="app.js" defer></script>
+</body>
+</html>

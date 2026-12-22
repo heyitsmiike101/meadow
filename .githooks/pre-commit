@@ -1,0 +1,3 @@
+#!/bin/sh
+# Level 1 checks on the staged files. Install once: git config core.hooksPath .githooks
+exec node "$(git rev-parse --show-toplevel)/scripts/precheck.mjs"

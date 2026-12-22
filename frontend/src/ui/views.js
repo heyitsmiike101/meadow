@@ -1,0 +1,91 @@
+// Node views for code blocks, raw blocks and images.
+import { langOf } from './plugins.js'
+
+const el = (tag, cls, text) => {
+  const node = document.createElement(tag)
+  if (cls) node.className = cls
+  if (text) node.textContent = text
+  return node
+}
+
+const RAW_LABELS = { frontmatter: 'Properties', html: 'HTML', math: 'Math', footnote: 'Footnote', refdef: 'Link reference' }
+
+export function imageUrl(src) {
+  if (!src) return ''
+  if (/^(https:|data:image\/)/i.test(src) || src.startsWith('/local-image?')) return src
+  return '/local-image?src=' + encodeURIComponent(src)
+}
+
+function codeBlock(node) {
+  let current = node
+  const dom = el('div', 'codewrap')
+  const tools = el('div', 'code-tools')
+  tools.contentEditable = 'false'
+  const lang = el('span', 'code-lang', langOf(node))
+  const copy = el('button', 'code-copy', 'Copy')
+  copy.type = 'button'
+  copy.setAttribute('aria-label', 'Copy code')
+  copy.addEventListener('mousedown', (e) => e.preventDefault())
+  copy.addEventListener('click', async () => {
+    let done = true
+    try {
+      await navigator.clipboard.writeText(current.textContent)
+    } catch {
+      // WKWebView may not offer the clipboard to the app's own URL scheme; Wails has its own.
+      done = Boolean(await window.runtime?.ClipboardSetText?.(current.textContent))
+    }
+    copy.textContent = done ? 'Copied' : 'Failed'
+    setTimeout(() => { copy.textContent = 'Copy' }, 1200)
+  })
+  tools.append(lang, copy)
+  const pre = el('pre')
+  const code = el('code')
+  code.spellcheck = false
+  pre.append(code)
+  dom.append(tools, pre)
+  return {
+    dom,
+    contentDOM: code,
+    update(next) {
+      if (next.type !== current.type) return false
+      current = next
+      lang.textContent = langOf(next)
+      return true
+    },
+    stopEvent: (e) => tools.contains(e.target),
+    ignoreMutation: (m) => m.type !== 'selection' && !code.contains(m.target),
+  }
+}
+
+function rawBlock(node) {
+  const dom = el('div', 'rawblock')
+  dom.dataset.raw = node.attrs.kind
+  const label = el('span', 'rawblock-label', RAW_LABELS[node.attrs.kind] || 'Markdown')
+  label.contentEditable = 'false'
+  const pre = el('pre')
+  const code = el('code')
+  code.spellcheck = false
+  pre.append(code)
+  dom.append(label, pre)
+  return {
+    dom,
+    contentDOM: code,
+    ignoreMutation: (m) => m.type !== 'selection' && !code.contains(m.target),
+  }
+}
+
+function image(node) {
+  const { src, alt, title } = node.attrs
+  const dom = el('span')
+  const img = el('img')
+  img.alt = alt || ''
+  if (title) img.title = title
+  img.addEventListener('error', () => {
+    dom.replaceChildren(el('span', 'img-broken', alt || src || 'Image'))
+  })
+  img.src = imageUrl(src)
+  dom.append(img)
+  return { dom, ignoreMutation: () => true }
+}
+
+export const nodeViews = { codeBlock, rawBlock, image }
