@@ -1,0 +1,45 @@
+{
+  "app": "meadow",
+  "stages": [
+    {
+      "name": "lint",
+      "quick": true,
+      "desc": "Checking the Go code's layout and looking for common mistakes.",
+      "steps": [{ "use": "gofmt" }, { "cmd": ["go", "vet", "./..."] }]
+    },
+    {
+      "name": "build",
+      "quick": true,
+      "desc": "Building the editor and the app.",
+      "steps": [
+        { "cmd": ["npm", "ci", "--no-audit", "--no-fund"], "cwd": "frontend" },
+        { "cmd": ["node", "build.mjs"], "cwd": "frontend", "needsPrevious": true },
+        { "cmd": ["go", "build", "./..."], "needsPrevious": true }
+      ]
+    },
+    {
+      "name": "unit",
+      "quick": true,
+      "desc": "Running the automated tests for the app and the editor.",
+      "steps": [
+        { "cmd": ["go", "test", "-json", "./..."], "tests": "go" },
+        { "cmd": ["node", "--test", "test/*.test.js"], "cwd": "frontend", "tests": "node" }
+      ]
+    },
+    {
+      "name": "ui",
+      "desc": "Using the editor in a real browser.",
+      "steps": [{ "cmd": ["node", "--test", "test/ui/*.test.mjs"], "cwd": "frontend", "tests": "node" }]
+    },
+    {
+      "name": "audit",
+      "desc": "Checking third-party packages for known vulnerabilities.",
+      "steps": [{ "use": "npm-audit", "cwd": "frontend" }, { "use": "govulncheck" }]
+    },
+    {
+      "name": "secrets",
+      "desc": "Searching the code and its history for leaked passwords and keys.",
+      "steps": [{ "use": "gitleaks" }]
+    }
+  ]
+}
