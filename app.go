@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,12 +17,15 @@ import (
 const (
 	closeTimeout = 5 * time.Second  // the frontend has not answered
 	saveTimeout  = 20 * time.Second // a write is stuck (network, cloud)
+	queueDelay   = 100 * time.Millisecond
+
+	notOpen = "That document is not open."
 )
 
 // host is everything App asks of the window and the system, so tests can fake it.
 type host struct {
 	emit     func(name string, data ...any)
-	setTitle func(title string)
+	front    func() // shows the window and brings it forward
 	quit     func()
 	confirm  func(message string) bool // "close anyway?"
 	alert    func(message string)
@@ -44,12 +49,14 @@ type App struct {
 	// and may take as long as the user does.
 	jsAsks atomic.Bool
 
-	mu       sync.Mutex // guards the fields below and all document I/O
-	doc      *document
-	dirty    bool
-	touched  bool
-	notified [32]byte
-	warned   string // recovery copy already reported
+	mu      sync.Mutex // guards the fields below and all document I/O but the watch's reads
+	docs    map[int]*openDoc
+	lastID  int             // ids are never reused
+	initial int             // the document GetInitial returns
+	active  int             // last used: where PickFolder starts by default
+	queue   []string        // files that arrived before GetInitial
+	granted map[string]bool // the user named these: any file type, and may be new
+	warned  map[string]bool // recovery copies already reported
 
 	prefsMu sync.Mutex // one read-modify-write of prefs.json at a time
 
@@ -57,7 +64,7 @@ type App struct {
 	closing    bool
 	asking     bool
 	allowQuit  bool
-	saveFailed bool
+	saveFailed map[int]bool // by id: one tab's good save says nothing about another's
 	declined   bool
 	timer      *time.Timer
 
@@ -65,8 +72,10 @@ type App struct {
 }
 
 func newApp(dataDir, path string) *App {
-	a := &App{dataDir: dataDir, closeWait: closeTimeout, saveWait: saveTimeout}
-	a.doc, _ = loadDocument(path, a.recoveryDir())
+	a := &App{dataDir: dataDir, closeWait: closeTimeout, saveWait: saveTimeout,
+		docs: map[int]*openDoc{}, granted: map[string]bool{}, warned: map[string]bool{}, saveFailed: map[int]bool{}}
+	d, _ := loadDocument(path, a.recoveryDir())
+	a.initial = a.add(d)
 	a.host = a.wailsHost()
 	return a
 }
@@ -80,43 +89,38 @@ func windowTitle(path string) string {
 	return filepath.Base(path) + " - Meadow"
 }
 
-func (a *App) docDir() string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.doc.path == "" {
-		return ""
-	}
-	return filepath.Dir(a.doc.path)
-}
-
-// current re-reads the open file and makes it the current document. A file
-// that can no longer be read leaves the document as it was. a.mu must be held.
-func (a *App) current() Doc {
-	d, doc := loadDocument(a.doc.path, a.recoveryDir())
-	if a.doc.exists && !d.exists {
+// current re-reads an open file and makes that its document. A file that can
+// no longer be read leaves the document as it was. a.mu must be held.
+func (a *App) current(id int) Doc {
+	t := a.docs[id]
+	d, doc := loadDocument(t.doc.path, a.recoveryDir())
+	doc.ID = id
+	if t.doc.exists && !d.exists {
 		if doc.Error == "" {
 			doc.Error = "The file was deleted or moved."
 		}
 		doc.IsNew = false
 		return doc
 	}
-	a.doc, a.dirty, a.notified = d, false, [32]byte{}
-	a.jsAsks.Store(false)
-	a.warnStale()
+	t.doc, t.dirty, t.notified = d, false, [32]byte{}
+	a.updateAsks()
+	a.warnStale(d)
 	return doc
 }
 
 // warnStale reports a leftover recovery copy once: it is renamed so that later
 // opens of the file no longer match it. a.mu must be held.
-func (a *App) warnStale() {
-	if a.doc.stale != "" && a.doc.stale != a.warned {
-		a.warned = a.doc.stale
-		kept := strings.Replace(a.warned, "."+pathKey(a.doc.path)+".", ".unsaved-", 1)
-		if os.Rename(a.warned, kept) == nil {
-			a.warned, a.doc.stale = kept, kept
-		}
-		go a.host.alert("An earlier save of this file did not finish. The unsaved copy is at\n" + a.warned)
+func (a *App) warnStale(d *document) {
+	if d.stale == "" || a.warned[d.stale] {
+		return
 	}
+	found := d.stale
+	kept := strings.Replace(found, "."+pathKey(d.path)+".", ".unsaved-", 1)
+	if os.Rename(found, kept) == nil {
+		d.stale = kept
+	}
+	a.warned[found], a.warned[d.stale] = true, true
+	go a.host.alert("An earlier save of this file did not finish. The unsaved copy is at\n" + d.stale)
 }
 
 // GetInitial returns the document to show at startup.
@@ -124,45 +128,74 @@ func (a *App) GetInitial() Doc {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.jsReady.Store(true)
-	return a.current()
+	if a.docs[a.initial] == nil {
+		a.initial = a.add(newDocument("", a.recoveryDir()))
+	}
+	a.active = a.initial
+	doc := a.current(a.initial)
+	if queued := a.queue; len(queued) > 0 {
+		a.queue = nil
+		// Late enough that the frontend has this answer first.
+		time.AfterFunc(queueDelay, func() {
+			for _, path := range queued {
+				a.host.emit("doc:open", path)
+			}
+		})
+	}
+	return doc
 }
 
-// Reload re-reads the file from disk.
-func (a *App) Reload() Doc {
+// Reload re-reads a document from disk.
+func (a *App) Reload(id int) Doc {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.current()
+	if a.docs[id] == nil {
+		return Doc{Error: notOpen}
+	}
+	return a.current(id)
 }
 
-// Save writes the text back to the current file.
-func (a *App) Save(text string, force bool) SaveResult {
+// Save writes the text back to that document's file.
+func (a *App) Save(id int, text string, force bool) SaveResult {
 	a.slowCloseTimer() // the write may hang: still offer to close, later
 	a.mu.Lock()
-	res := a.doc.save(text, force)
-	a.touched = true
-	if res.OK {
-		a.dirty = false
+	res := failed(notOpen)
+	if t := a.docs[id]; t != nil {
+		a.active = id
+		res = t.doc.save(text, force)
+		if res.OK {
+			t.dirty = false
+			a.updateAsks()
+		}
 	}
 	a.mu.Unlock()
-	a.afterSave(res.OK, res.Error)
+	a.afterSave(id, res.OK, res.Error)
 	return res
 }
 
-// SaveAs asks for a file and writes the text there. Cancelling returns the
-// current document unchanged, with the given text and no error.
-func (a *App) SaveAs(text string) Doc {
+// SaveAs asks for a file and writes the document's text there. Cancelling
+// returns the document unchanged, with the given text and no error.
+func (a *App) SaveAs(id int, text string) Doc {
 	a.pauseCloseTimer()
 	defer a.resumeCloseTimer()
 
 	a.mu.Lock()
-	old := a.doc
+	t := a.docs[id]
+	var old *document
+	if t != nil {
+		old = t.doc
+	}
 	a.mu.Unlock()
+	if t == nil {
+		a.afterSave(id, false, notOpen)
+		return Doc{Error: notOpen}
+	}
 	dir, name := "", "Untitled.md"
 	if old.path != "" {
 		dir, name = filepath.Dir(old.path), filepath.Base(old.path)
 	}
 	same := baseDoc(old.path)
-	same.Text = text
+	same.ID, same.Text = id, text
 	path := a.host.saveFile(dir, name)
 	if path == "" {
 		return same
@@ -176,28 +209,44 @@ func (a *App) SaveAs(text string) Doc {
 		}
 	}
 
-	// Its text is incomplete, so writing it back over the original would damage it.
-	if old.lossy != "" && pathKey(path) == pathKey(old.path) {
-		same.Error = "Not saved. " + old.lossy + " Choose a different name."
+	a.mu.Lock()
+	doc, res := a.saveTo(id, path, text)
+	a.mu.Unlock()
+	if doc == nil { // refused before writing
+		same.Error = res.Error
 		return same
 	}
-
-	a.mu.Lock()
-	doc, res := saveCopy(old, path, text, a.recoveryDir())
-	if res.OK {
-		a.doc, a.dirty, a.touched, a.notified = doc, false, true, [32]byte{}
-		a.jsAsks.Store(false)
-	}
-	a.mu.Unlock()
-	a.afterSave(res.OK, res.Error)
+	a.afterSave(id, res.OK, res.Error)
 	if !res.OK {
 		same.Error = res.Error
 		return same
 	}
-	a.host.setTitle(windowTitle(path))
 	out := baseDoc(path)
-	out.Text = text
+	out.ID, out.Text = id, text
 	return out
+}
+
+// saveTo is the writing half of SaveAs; a nil document means nothing was
+// tried. a.mu must be held, so that no tab can take the path meanwhile.
+func (a *App) saveTo(id int, path, text string) (*document, SaveResult) {
+	t := a.docs[id] // looked up again: the dialog was open in between
+	if t == nil {
+		return nil, failed(notOpen)
+	}
+	old := t.doc
+	// Its text is incomplete, so writing it back over the original would damage it.
+	if old.lossy != "" && (pathKey(path) == pathKey(old.path) || sameFile(path, old.path)) {
+		return nil, failed("Not saved. " + old.lossy + " Choose a different name.")
+	}
+	if other := a.find(path); other != 0 && other != id {
+		return nil, failed("That file is open in another tab.")
+	}
+	doc, res := saveCopy(old, path, text, a.recoveryDir())
+	if res.OK {
+		t.doc, t.dirty, t.notified, a.active = doc, false, [32]byte{}, id
+		a.updateAsks()
+	}
+	return doc, res
 }
 
 // saveCopy writes text to path, keeping the old encoding when it can hold the
@@ -211,85 +260,34 @@ func saveCopy(old *document, path, text, recoveryDir string) (*document, SaveRes
 	return d, d.save(text, true) // the dialog already confirmed overwriting
 }
 
-// OpenDialog picks a file and opens it here if this window is blank and
-// untouched, otherwise in a new window.
-func (a *App) OpenDialog() {
-	path := a.host.openFile(a.docDir())
-	if path == "" {
-		return
-	}
-	a.mu.Lock()
-	if a.doc.path != "" || a.dirty || a.touched {
-		a.mu.Unlock()
-		if err := a.host.spawn(path); err != nil {
-			a.host.alert("Could not open a new window: " + err.Error())
-		}
-		return
-	}
-	var doc Doc
-	a.doc, doc = loadDocument(path, a.recoveryDir())
-	a.warnStale()
-	a.mu.Unlock()
-	a.host.setTitle(windowTitle(path))
-	a.host.emit("doc:replaced", doc)
-}
-
-// openFromSystem takes a file the system sends to the running app (macOS, on a
-// double click in Finder). It becomes this window's document if the window is
-// blank and untouched, and opens in a new window otherwise. Before the frontend
-// is ready it only sets the document that GetInitial returns.
-func (a *App) openFromSystem(path string) {
-	if !filepath.IsAbs(path) {
-		return
-	}
-	path = filepath.Clean(path)
-	a.mu.Lock()
-	a.closeMu.Lock()
-	leaving := a.closing || a.allowQuit
-	a.closeMu.Unlock()
-	// Also how a new window hears about the file named on its own command line.
-	if !leaving && a.doc.path != "" && sameFile(a.doc.path, path) {
-		a.mu.Unlock()
-		return
-	}
-	ready := a.jsReady.Load()
-	if leaving || a.doc.path != "" || a.dirty || a.touched {
-		a.mu.Unlock()
-		if err := a.host.spawn(path); err != nil && ready {
-			a.host.alert("Could not open a new window: " + err.Error())
-		}
-		return
-	}
-	var doc Doc
-	a.doc, doc = loadDocument(path, a.recoveryDir())
-	if ready {
-		a.warnStale()
-	}
-	a.mu.Unlock()
-	if ready {
-		a.host.setTitle(windowTitle(path))
-		a.host.emit("doc:replaced", doc)
-	}
-}
-
 func sameFile(a, b string) bool {
 	if a == b {
 		return true
 	}
+	if a == "" || b == "" {
+		return false
+	}
 	x, errX := os.Stat(a)
 	y, errY := os.Stat(b)
+	if errX != nil && errY != nil {
+		return pathKey(a) == pathKey(b) // neither written yet, or both gone
+	}
 	return errX == nil && errY == nil && os.SameFile(x, y)
 }
 
-// OpenLink follows a link from the document; it returns an error text or "".
-func (a *App) OpenLink(href string) string {
-	kind, target, err := classifyLink(href, a.docDir())
+// OpenLink follows a link from a document; it returns an error text or "".
+func (a *App) OpenLink(id int, href string) string {
+	dir, ok := a.docDir(id)
+	if !ok {
+		return notOpen
+	}
+	kind, target, err := classifyLink(href, dir)
 	if err == nil {
 		switch kind {
 		case linkBrowser:
 			err = a.host.browser(target)
 		case linkMarkdown:
-			err = a.host.spawn(target)
+			a.host.emit("doc:open", target)
 		case linkReveal:
 			err = a.host.reveal(target)
 		}
@@ -315,16 +313,17 @@ func (a *App) SetPrefs(p Prefs) {
 	_ = savePrefs(a.dataDir, cur)
 }
 
-// SetDirty records whether the frontend holds unsaved changes.
-func (a *App) SetDirty(dirty bool) {
+// SetDirty records whether the frontend holds unsaved changes of a document.
+func (a *App) SetDirty(id int, dirty bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.dirty = dirty
-	a.touched = a.touched || dirty
-	a.jsAsks.Store(dirty && a.doc.path == "")
+	if t := a.docs[id]; t != nil {
+		t.dirty = dirty
+		a.updateAsks()
+	}
 }
 
-// watch polls the file and reports changes made by others, once per content.
+// watch polls the files and reports changes made by others, once per content.
 func (a *App) watch(ctx context.Context) {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
@@ -340,16 +339,43 @@ func (a *App) watch(ctx context.Context) {
 
 func (a *App) checkExternal() {
 	a.mu.Lock()
-	hash, changed := a.doc.changedOnDisk()
-	if changed && hash != a.notified {
-		a.notified = hash
-	} else {
-		changed = false
-	}
+	ids := slices.Sorted(maps.Keys(a.docs))
 	a.mu.Unlock()
-	if changed {
-		a.host.emit("doc:external")
+	for _, id := range ids {
+		if a.changedByOthers(id) {
+			a.host.emit("doc:external", id)
+		}
 	}
+}
+
+// changedByOthers reads without the lock, so a slow file (cloud, network) never
+// holds up a save. The answer is dropped if the document was saved or reloaded
+// meanwhile; the next tick looks again.
+func (a *App) changedByOthers(id int) bool {
+	a.mu.Lock()
+	t := a.docs[id]
+	if t == nil {
+		a.mu.Unlock()
+		return false
+	}
+	d := t.doc
+	before := *d
+	a.mu.Unlock()
+
+	probe := before
+	hash, changed := probe.changedOnDisk()
+
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.docs[id] != t || t.doc != d || d.stamp != before.stamp || d.hash != before.hash || d.exists != before.exists {
+		return false
+	}
+	d.stamp = probe.stamp
+	if !changed || hash == t.notified {
+		return false
+	}
+	t.notified = hash
+	return true
 }
 
 // Closing: the first close request asks the frontend to flush; it answers with
@@ -367,7 +393,8 @@ func (a *App) beforeClose() (prevent bool) {
 	// Ask again on every attempt: the user may have cancelled the frontend's
 	// question, and the frontend ignores repeats while it is still answering.
 	if !a.closing {
-		a.closing, a.saveFailed, a.declined = true, false, false
+		a.closing, a.declined = true, false
+		clear(a.saveFailed)
 		a.startCloseTimer()
 	}
 	if !a.asking {
@@ -411,7 +438,7 @@ func (a *App) slowCloseTimer() {
 func (a *App) CancelClose() {
 	a.closeMu.Lock()
 	defer a.closeMu.Unlock()
-	if a.asking || a.saveFailed || a.allowQuit {
+	if a.asking || len(a.saveFailed) > 0 || a.allowQuit {
 		return
 	}
 	if a.timer != nil {
@@ -428,14 +455,14 @@ func (a *App) resumeCloseTimer() {
 	}
 }
 
-func (a *App) afterSave(ok bool, message string) {
+func (a *App) afterSave(id int, ok bool, message string) {
 	a.closeMu.Lock()
 	closing := a.closing
 	if closing && !ok {
-		a.saveFailed = true
+		a.saveFailed[id] = true
 	}
 	if ok {
-		a.saveFailed = false
+		delete(a.saveFailed, id)
 	}
 	a.closeMu.Unlock()
 	if closing && !ok {
@@ -473,7 +500,7 @@ func (a *App) askClose(reason string) {
 func (a *App) ConfirmClose() {
 	a.closeMu.Lock()
 	// Ignore a late or wrong answer after a failed save or a "don't close".
-	if a.saveFailed || (a.declined && !a.closing) {
+	if len(a.saveFailed) > 0 || (a.declined && !a.closing) {
 		a.closeMu.Unlock()
 		return
 	}
@@ -510,9 +537,10 @@ func (a *App) startup(ctx context.Context) {
 
 func (a *App) wailsHost() host {
 	return host{
-		emit:     func(name string, data ...any) { wr.EventsEmit(a.ctx, name, data...) },
-		setTitle: func(t string) { wr.WindowSetTitle(a.ctx, t) },
-		quit:     func() { wr.Quit(a.ctx) },
+		emit: func(name string, data ...any) { wr.EventsEmit(a.ctx, name, data...) },
+		// Restores a minimised window too; a maximised one stays maximised.
+		front: func() { wr.WindowShow(a.ctx) },
+		quit:  func() { wr.Quit(a.ctx) },
 		confirm: func(msg string) bool {
 			r, err := wr.MessageDialog(a.ctx, wr.MessageDialogOptions{
 				Type: wr.QuestionDialog, Title: "Meadow", Message: msg, DefaultButton: "No",

@@ -82,9 +82,9 @@ func TestOpenLink(t *testing.T) {
 		var browser, spawn, reveal string
 		a := newApp(t.TempDir(), in("a.md"))
 		a.host.browser = func(s string) error { browser = s; return nil }
-		a.host.spawn = func(s string) error { spawn = s; return nil }
+		a.host.emit = func(_ string, data ...any) { spawn = data[0].(string) } // doc:open
 		a.host.reveal = func(s string) error { reveal = s; return nil }
-		msg := a.OpenLink(c.href)
+		msg := a.OpenLink(1, c.href)
 		if (msg != "") != c.refused || browser != c.browser || spawn != c.spawn || reveal != c.reveal {
 			t.Errorf("%q: msg=%q browser=%q spawn=%q reveal=%q", c.href, msg, browser, spawn, reveal)
 		}
@@ -113,7 +113,7 @@ func TestResolveOnNetworkShare(t *testing.T) {
 func TestLocalImage(t *testing.T) {
 	t.Parallel()
 	dir := linkDir(t)
-	h := imageHandler(func() string { return dir })
+	h := imageHandler(func(id int) (string, bool) { return dir, id == 1 })
 	for src, want := range map[string]int{
 		"pic%201.png": 200, "pic 1.png": 200, "100%.png": 200, "v.svg": 200,
 		fileURL(filepath.Join(dir, "v.svg")): 200,
@@ -129,7 +129,7 @@ func TestLocalImage(t *testing.T) {
 		"":                                   403,
 	} {
 		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest("GET", "/local-image?src="+url.QueryEscape(src), nil))
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/local-image?doc=1&src="+url.QueryEscape(src), nil))
 		if w.Code != want {
 			t.Errorf("%q: %d want %d", src, w.Code, want)
 		}
@@ -140,8 +140,15 @@ func TestLocalImage(t *testing.T) {
 		}
 	}
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/local-image?src=v.svg", nil))
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/local-image?doc=1&src=v.svg", nil))
 	if w.Code != 404 {
 		t.Error("POST", w.Code)
+	}
+	for _, query := range []string{"src=v.svg", "doc=2&src=v.svg", "doc=x&src=v.svg"} {
+		w = httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/local-image?"+query, nil))
+		if w.Code != 404 {
+			t.Error(query, w.Code)
+		}
 	}
 }

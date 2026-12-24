@@ -208,6 +208,10 @@ export function createSerializer(schema, entries) {
     const originals = sib?.kids.map((k) => k.node.attrs.num) ?? items.map((n) => n.attrs.num);
     // "1. 1. 1." stays that way
     const repeated = ordered && originals.length > 1 && originals.every((n) => n !== null && n === originals[0]);
+    // numbers someone chose are kept: all of them while no item came, went or moved, else those of a
+    // list that skips numbers, where a new item takes the next free one
+    const asWritten = items.length === originals.length && items.every((n, i) => n.attrs.num !== null && n.attrs.num === originals[i]);
+    const gaps = !repeated && originals.every((n, i) => !i || n > originals[i - 1]) && originals.at(-1) - originals[0] >= originals.length;
     // two lists of the same kind in a row would merge into one
     let bullet = node.attrs.bullet;
     let delim = node.attrs.delim;
@@ -224,6 +228,7 @@ export function createSerializer(schema, entries) {
         if (i === 0) number = start;
         else if (!(repeated && num === start)) number += 1;
         if (repeated && (i === 0 || num === start || num === null)) number = start;
+        if (i && (asWritten || (gaps && num > number))) number = num;
       }
       const entry = found[i];
       const here = entry ?? ghosts[i];

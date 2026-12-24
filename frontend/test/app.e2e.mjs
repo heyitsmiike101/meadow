@@ -12,15 +12,16 @@ const data = mkdtempSync(join(tmpdir(), 'meadow-e2e-'))
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const until = async (f, what, ms = 12000) => { const t = Date.now(); for (;;) { try { const v = await f(); if (v) return v } catch {} if (Date.now() - t > ms) throw Error('timeout: ' + what); await sleep(60) } }
 let port = 9341, n = 0
+const instance = `meadow-e2e-${process.pid}` // no backslashes: it names a Windows mutex
 const live = new Set()
 async function open(file) {
   const p = port++, t = Date.now()
-  const proc = spawn(exe, file ? [file] : [], { env: { ...process.env, LOCALAPPDATA: data, MEADOW_E2E_PORT: String(p) } })
+  const proc = spawn(exe, file ? [file] : [], { env: { ...process.env, LOCALAPPDATA: data, MEADOW_INSTANCE: instance, MEADOW_E2E_PORT: String(p) } })
   live.add(proc); proc.on('exit', () => live.delete(proc))
   const b = await until(() => chromium.connectOverCDP(`http://127.0.0.1:${p}`), 'cdp')
   const page = await until(() => b.contexts()[0]?.pages()[0], 'page')
   const errors = []; page.on('pageerror', (e) => errors.push(String(e))); page.on('console', (m) => m.type() === 'error' && errors.push(m.text() + ' ' + m.location().url))
-  await page.waitForSelector('.ProseMirror'); await until(() => page.evaluate(() => document.querySelector('.ProseMirror').isContentEditable), 'editable')
+  await page.waitForSelector('.ProseMirror', { state: 'attached' }); await until(() => page.evaluate(() => document.querySelector('.ProseMirror').isContentEditable), 'editable')
   return { proc, page, errors, ms: Date.now() - t }
 }
 const close = async (a) => { // a normal WM_CLOSE, like clicking X
@@ -49,7 +50,7 @@ try {
   })
   await step('type in formatted view, autosave changes only that paragraph', async () => {
     const f = 'typing.md', b0 = bytes(f), a = await open(F(f))
-    await a.page.locator('.ProseMirror > p').first().click(); await a.page.keyboard.press('End'); await a.page.keyboard.type(' modtest')
+    await a.page.locator('.doc.is-active .ProseMirror > p').first().click(); await a.page.keyboard.press('End'); await a.page.keyboard.type(' modtest')
     await until(() => bytes(f).includes('modtest'), 'autosave')
     const [was, now] = diff(b0, bytes(f)); assert.equal(was.length, now.length); assert.ok(now.length <= 3)
     await a.page.screenshot({ path: join(shots, 'app-formatted.png') })
@@ -58,7 +59,7 @@ try {
   })
   await step('edit CRLF file and close at once: flushed, CRLF kept', async () => {
     const f = mds.find((x) => x.includes('crlf')); if (!f) return 'SKIPPED, no CRLF copy'
-    const a = await open(F(f)); await a.page.locator('.ProseMirror > p').first().click(); await a.page.keyboard.press('End'); await a.page.keyboard.type(' flushtest'); await close(a)
+    const a = await open(F(f)); await a.page.locator('.doc.is-active .ProseMirror > p').first().click(); await a.page.keyboard.press('End'); await a.page.keyboard.type(' flushtest'); await close(a)
     const t = bytes(f).toString(); assert.ok(t.includes('flushtest')); assert.ok(!/[^\r]\n/.test(t))
   })
   await step('raw view edits directly', async () => {
@@ -81,11 +82,30 @@ try {
   await step('sidebar: toggle, expand, switch file with unsaved edit, remembered', async () => {
     let a = await open(F('main.md')); await a.page.keyboard.press('Control+Shift+E')
     await a.page.getByRole('treeitem', { name: 'sub' }).first().click(); await a.page.getByRole('treeitem', { name: /other/ }).waitFor()
-    await a.page.locator('.ProseMirror > p').first().click(); await a.page.keyboard.press('End'); await a.page.keyboard.type(' switchtest')
+    await a.page.locator('.doc.is-active .ProseMirror > p').first().click(); await a.page.keyboard.press('End'); await a.page.keyboard.type(' switchtest')
     await a.page.getByRole('treeitem', { name: /other/ }).click()
     await until(() => bytes('main.md').includes('switchtest'), 'saved before switch'); await sleep(1200)
     assert.ok(!bytes('sub/other.md').includes('switchtest')); await a.page.screenshot({ path: join(shots, 'app-sidebar.png') }); await close(a)
     a = await open(F('main.md')); await a.page.getByRole('treeitem', { name: 'sub' }).first().waitFor(); await close(a)
+  })
+  await step('a second launch opens a tab in the running window; both sides save their own file', async () => {
+    const a = await open(F('main.md')), p = (side) => a.page.locator('.group').nth(side).locator('.doc:not([hidden]) .ProseMirror > p').first()
+    const second = spawn(exe, ['sub/other.md'], { cwd: dir, env: { ...process.env, LOCALAPPDATA: data, MEADOW_INSTANCE: instance } })
+    live.add(second); await until(() => second.exitCode !== null, 'second launch exits'); live.delete(second)
+    await a.page.getByRole('tab', { name: /other/ }).waitFor(); await a.page.keyboard.press('Control+\\')
+    await until(() => a.page.locator('.group').count().then((n) => n === 2), 'split')
+    await p(0).click(); await a.page.keyboard.press('End'); await a.page.keyboard.type(' leftedit')
+    await p(1).click(); await a.page.keyboard.press('End'); await a.page.keyboard.type(' rightedit')
+    await a.page.screenshot({ path: join(shots, 'app-split.png') }); await close(a)
+    const l = bytes('main.md').toString(), r = bytes('sub/other.md').toString()
+    assert.ok(l.includes('leftedit') && !l.includes('rightedit') && r.includes('rightedit') && !r.includes('leftedit'))
+  })
+  await step('no file: the folder map; click into a folder, open a file', async () => {
+    const a = await open(''); await a.page.locator('#map canvas').last().waitFor(); await sleep(1500)
+    await a.page.screenshot({ path: join(shots, 'app-map.png') })
+    const place = await a.page.evaluate(() => ({ inner: innerHeight, outer: outerHeight, bar: document.querySelector('.topbar').getBoundingClientRect().top }))
+    await a.page.locator('#map canvas').last().focus(); await a.page.keyboard.press('ArrowDown'); await a.page.keyboard.press('Escape'); await a.page.locator('.doc.is-active').waitFor()
+    await close(a); return JSON.stringify(place)
   })
   console.log('ALL PASSED')
 } catch (e) { console.error('FAILED', e); process.exitCode = 1 } finally { for (const p of live) p.kill(); setTimeout(() => process.exit(), 300) }

@@ -22,14 +22,14 @@ test('opens formatted with the caret ready; typing saves only the changed block'
   assert.equal(await page.locator('#view-formatted').getAttribute('aria-pressed'), 'true')
   assert.equal(await page.title(), 'note.md - Meadow')
   assert.equal(await page.evaluate(() => document.activeElement.classList.contains('note-rich')), true)
-  assert.equal(await page.evaluate(() => document.getElementById('scroll').scrollTop), 0)
+  assert.equal(await page.evaluate(() => document.querySelector('.scroll').scrollTop), 0)
   assert.match(await page.locator('.rawblock[data-raw="frontmatter"]').innerText(), /properties[\s\S]*title: Sample/i)
   await sleep(1100)
   assert.deepEqual(await saves(page), [], 'opening writes nothing')
   await page.keyboard.type('My ')
   assert.equal(await nextSave(page), DOC.replace('# Heading', '# My Heading'))
   await page.waitForSelector('#save-state:text("Saved")')
-  assert.deepEqual((await calls(page, 'SetDirty')).map((c) => c[1]), [true, false])
+  assert.deepEqual((await calls(page, 'SetDirty')).map((c) => c[2]), [true, false])
 })
 
 test('clicking a checkbox changes just that box', async () => {

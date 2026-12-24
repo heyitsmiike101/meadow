@@ -128,11 +128,11 @@ test('links: click places the caret, Ctrl+click opens, errors show as a toast', 
   await sleep(100)
   assert.deepEqual(await calls(page, 'OpenLink'), [])
   await page.hover('.note-rich a')
-  assert.match(await page.locator('#editor').getAttribute('title'), /Ctrl\+click/)
+  assert.match(await page.locator('.editor').getAttribute('title'), /Ctrl\+click/)
   await page.evaluate(() => { window.__mock.nextOpenLink = 'This link was blocked for safety.' })
   await page.click('.note-rich a', { modifiers: ['Control'] })
   await page.waitForSelector('#toast:text("blocked")')
-  assert.deepEqual(await calls(page, 'OpenLink'), [['OpenLink', 'https://example.com']])
+  assert.deepEqual(await calls(page, 'OpenLink'), [['OpenLink', 1, 'https://example.com']])
   assert.deepEqual(await saves(page), [])
 })
 
@@ -140,7 +140,7 @@ test('images: local ones go through /local-image, a broken one shows its alt tex
   const page = await h.open('![ok](a.png)\n\n![The missing one](missing.png)\n')
   page.allow = [/404/]
   await page.waitForSelector('.img-broken:text("The missing one")')
-  assert.equal(await page.locator('.note-rich img:not(.ProseMirror-separator)').getAttribute('src'), '/local-image?src=a.png')
+  assert.equal(await page.locator('.note-rich img:not(.ProseMirror-separator)').getAttribute('src'), '/local-image?doc=1&src=a.png')
 })
 
 test('paste: plain markdown is parsed, images are refused', async () => {

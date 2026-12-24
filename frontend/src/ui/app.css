@@ -1,4 +1,5 @@
 /* Dark theme: colour tokens and component looks. */
+@import './map.css';
 :root {
   --bg: #0f1012;
   --bg-raised: #1f1f23;
@@ -92,8 +93,13 @@ button:disabled { opacity: .4; cursor: default; }
 #workspace { flex: 1 1 auto; min-height: 0; display: flex; position: relative; }
 #doc-column { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
 #sidebar { flex: none; width: 240px; max-width: calc(100vw - 40px); position: relative; display: flex; flex-direction: column; min-height: 0; background: var(--bg-sidebar); border-right: 1px solid var(--border); font-size: 13px; }
-.side-head { display: flex; align-items: center; gap: 1px; padding: 4px 6px 4px 12px; }
-#side-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.side-head { display: flex; align-items: center; gap: 1px; height: 34px; padding: 0 6px 0 12px; }
+#side-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; margin-left: -6px; padding: 0 6px; background: none; border-color: transparent; font-weight: 600; text-align: left; }
+#side-name:not(:disabled):hover { background: var(--bg-hover); border-color: var(--border); }
+#side-name:disabled { opacity: 1; }
+#side-name svg { flex: none; width: 14px; height: 14px; color: var(--text-muted); }
+#side-name:hover:not(:disabled) svg { color: var(--accent); }
+#side-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-head .icon-btn { width: 26px; height: 26px; min-height: 26px; }
 #side-tree { flex: 1; min-height: 0; overflow: auto; overflow-x: hidden; padding-bottom: 16px; user-select: none; }
 .tree-row { display: flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px 0 6px; cursor: pointer; color: var(--text-dim); white-space: nowrap; }
@@ -115,8 +121,8 @@ button:disabled { opacity: .4; cursor: default; }
 
 /* ---- conflict + find bars ---- */
 .bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 12px; border-bottom: 1px solid var(--border); background: var(--bg-card); font-size: 13px; }
-#conflict { background: var(--skip-soft); border-bottom-color: var(--skip-border); }
-#conflict span { margin-right: auto; }
+.conflict { background: var(--skip-soft); border-bottom-color: var(--skip-border); }
+.conflict span { margin-right: auto; }
 #findbar { justify-content: flex-end; }
 #find-input, #link-url {
   background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; height: 28px; padding: 0 8px; min-width: 0;
@@ -125,12 +131,50 @@ button:disabled { opacity: .4; cursor: default; }
 #find-input:focus, #link-url:focus { border-color: var(--accent); outline: none; }
 #find-count { font-size: 12px; color: var(--text-dim); min-width: 5.5em; font-variant-numeric: tabular-nums; }
 
-/* ---- stage ---- */
+/* ---- groups, tabs, documents ---- */
 #stage { flex: 1 1 auto; min-height: 0; position: relative; }
-#scroll, #rawwrap { position: absolute; inset: 0; }
-#scroll { overflow-y: auto; }
+#groups { position: absolute; inset: 0; display: flex; }
+.group { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
+.strip { flex: none; display: flex; align-items: stretch; height: 34px; background: var(--bg-sidebar); box-shadow: inset 0 -1px 0 var(--border); }
+.group.is-active .strip { background: var(--bg-card); }
+.tabs { flex: 0 1 auto; min-width: 0; display: flex; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.tab {
+  flex: none; display: flex; align-items: center; gap: 6px; max-width: 240px; padding: 0 5px 0 12px; cursor: pointer;
+  border-right: 1px solid var(--border); color: var(--text-muted); font-size: 13px; white-space: nowrap; user-select: none; -webkit-user-select: none; touch-action: pan-x;
+}
+.tab:hover { color: var(--text); background: var(--bg-hover); }
+.tab[aria-selected="true"] { background: var(--bg); color: var(--text); box-shadow: inset 0 2px 0 var(--border-strong); }
+.group.is-active .tab[aria-selected="true"] { box-shadow: inset 0 2px 0 var(--accent); }
+.tab:focus-visible { outline-offset: -2px; }
+.tab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tab.is-preview .tab-name { font-style: italic; padding-right: 1px; }
+.tab-dir { font-size: 11px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; max-width: 90px; }
+.tab-dir:empty { display: none; }
+.tab-close { flex: none; position: relative; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; min-height: 20px; padding: 0; background: none; border: 0; border-radius: 4px; color: var(--text-dim); }
+.tab-close:hover { background: rgba(255,255,255,.1); color: var(--text); }
+.tab-close svg { width: 12px; height: 12px; visibility: hidden; }
+.tab:hover .tab-close svg, .tab[aria-selected="true"] .tab-close svg, .tab-close:focus-visible svg { visibility: visible; }
+.tab.is-unsaved .tab-close::after { content: ""; position: absolute; width: 8px; height: 8px; border-radius: 50%; background: var(--text-dim); }
+.tab.is-unsaved .tab-close svg { visibility: hidden; }
+.tab.is-unsaved .tab-close:hover svg { visibility: visible; }
+.tab.is-unsaved .tab-close:hover::after { content: none; }
+.tab-new { align-self: center; margin: 0 4px; width: 26px; height: 26px; min-height: 26px; }
+.group-body { flex: 1; min-height: 0; position: relative; }
+.doc { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.doc-stage { flex: 1; min-height: 0; position: relative; }
+.scroll, .rawwrap { position: absolute; inset: 0; }
+.scroll { overflow-y: auto; }
+.split-handle { flex: none; width: 5px; cursor: col-resize; background: var(--border); background-clip: content-box; padding: 0 2px; touch-action: none; }
+.split-handle:hover, .split-handle.is-dragging { background-color: var(--accent); }
+/* the map and the empty hint leave the tab strips usable */
+#map, #empty { position: absolute; top: 34px; left: 0; right: 0; bottom: 0; z-index: 4; }
+#empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 24px; text-align: center; color: var(--text-dim); background: var(--bg); }
+.drop-zone { position: fixed; z-index: 250; pointer-events: none; background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent-border); transition: left .08s, width .08s; }
+.drag-label { position: fixed; z-index: 260; pointer-events: none; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--bg-raised); border: 1px solid var(--border-strong); border-radius: 6px; padding: 4px 10px; font-size: 12px; box-shadow: var(--shadow-pop); }
+body.is-dragging-file, body.is-dragging-file * { cursor: grabbing !important; user-select: none !important; -webkit-user-select: none !important; }
 .column { max-width: 948px; margin: 0 auto; min-height: 100%; }
-#message { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px; background: var(--bg); color: var(--text-dim); white-space: pre-wrap; overflow-wrap: anywhere; }
+.message { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px; background: var(--bg); color: var(--text-dim); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* ---- formatted view (.note-rich) ---- */
 .note-rich {
@@ -219,16 +263,16 @@ button:disabled { opacity: .4; cursor: default; }
 .note-rich .find-hit.is-current { background: var(--fair); color: var(--on-accent); }
 
 /* ---- raw view ---- */
-#raw, #raw-backdrop {
+.raw, .raw-backdrop {
   position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; border: 0;
   padding: 22px max(24px, calc((100% - 900px) / 2)) 24px;
   font: 13px/1.55 var(--mono); tab-size: 4; letter-spacing: normal;
   white-space: pre-wrap; overflow-wrap: break-word; overflow-y: scroll;
 }
-#raw { background: transparent; color: var(--text); resize: none; outline: none; }
-#raw-backdrop { color: transparent; pointer-events: none; }
-#raw-backdrop mark { color: transparent; background: rgba(240,185,85,.4); border-radius: 2px; }
-#raw:focus-visible { box-shadow: inset 0 0 0 1px var(--accent-border); }
+.raw { background: transparent; color: var(--text); resize: none; outline: none; }
+.raw-backdrop { color: transparent; pointer-events: none; }
+.raw-backdrop mark { color: transparent; background: rgba(240,185,85,.4); border-radius: 2px; }
+.raw:focus-visible { box-shadow: inset 0 0 0 1px var(--accent-border); }
 
 /* ---- popups ---- */
 .pop {

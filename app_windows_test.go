@@ -19,4 +19,11 @@ func TestArgPath(t *testing.T) {
 			t.Errorf("%q: %q", in, got)
 		}
 	}
+	for in, want := range map[string]string{
+		"a.md": `D:\w\a.md`, `..\a.md`: `D:\a.md`, `\a.md`: `D:\a.md`, `D:a.md`: `D:\w\a.md`, `C:\x\y.md`: `C:\x\y.md`,
+	} {
+		if got := launchPath([]string{newWindowFlag, in}, `D:\w`); got != want {
+			t.Errorf("second launch %q: %q", in, got)
+		}
+	}
 }

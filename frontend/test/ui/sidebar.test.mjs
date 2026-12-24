@@ -28,7 +28,8 @@ const names = (page) => page.locator('#side-tree .tree-name').allInnerTexts()
 const writes = (page) => page.evaluate(() => window.__mock.writes)
 const set = (page, values) => page.evaluate((v) => Object.assign(window.__mock, v), values)
 const shows = (page, name) => page.waitForFunction((n) => document.title === `${n} - Meadow`, name)
-const editorText = (page) => page.locator('.note-rich').innerText()
+const doc = '.doc.is-active'
+const editorText = (page) => page.locator(`${doc} .note-rich`).innerText()
 const inEditor = (page) => page.evaluate(() => document.activeElement.classList.contains('note-rich'))
 
 test('closed on first run; toggling is remembered and keeps the editor focus', async () => {
@@ -64,11 +65,12 @@ test('folders first, natural order, lazy expand, open file marked and revealed',
   assert.equal(await row(page, 'bread.md').count(), 0)
 })
 
-test('opening saves unsaved edits first, then puts the caret at the top', async () => {
+test('unsaved edits are saved after another file opens, with the caret at its top', async () => {
   const page = await open()
   await page.keyboard.type('edited ')
   await row(page, 'item 2.md').click()
   await shows(page, 'item 2.md')
+  await page.waitForFunction(() => window.__mock.writes.length === 1)
   assert.deepEqual(await writes(page), [['C:\\Work\\Notes\\note.md', 'edited first note\n']])
   assert.equal(await row(page, 'item 2.md').getAttribute('aria-selected'), 'true')
   await page.keyboard.type('Z')
@@ -76,52 +78,51 @@ test('opening saves unsaved edits first, then puts the caret at the top', async 
   assert.deepEqual((await writes(page))[1], ['C:\\Work\\Notes\\item 2.md', '# ZSecond\n\nbody\n'])
 })
 
-test('a failed save keeps the current file', async () => {
+test('a failed save does not stop another file opening; its tab stays unsaved', async () => {
   const page = await open()
   await set(page, { nextSave: { ok: false, conflict: false, error: 'disk full' } })
   await page.keyboard.type('x')
-  await row(page, 'item 2.md').click()
   await page.waitForSelector('#toast:has-text("disk full")')
-  assert.deepEqual(await calls(page, 'OpenFile'), [])
+  await row(page, 'item 2.md').click()
+  await shows(page, 'item 2.md')
+  assert.equal(await page.locator('.tab.is-unsaved .tab-name').innerText(), 'note.md')
+  await page.locator('.tab', { hasText: 'note.md' }).click()
   assert.match(await editorText(page), /xfirst note/)
-  assert.equal(await page.locator('.note-rich').getAttribute('contenteditable'), 'true')
+  assert.equal(await page.locator(`${doc} .note-rich`).getAttribute('contenteditable'), 'true')
 })
 
-test('a conflict keeps the current file until it is settled', async () => {
+test('a conflict stays with its own file while others open', async () => {
   const page = await open()
   await set(page, { disk: 'theirs\n' })
   await page.keyboard.type('x')
-  await row(page, 'item 2.md').click()
-  await page.waitForSelector('#conflict:not([hidden])')
-  await row(page, 'item 10.md').click()
-  await sleep(200)
-  assert.deepEqual(await calls(page, 'OpenFile'), [])
-  assert.deepEqual(await writes(page), [])
-  await page.click('#conflict-keep')
+  await page.waitForSelector('.conflict:not([hidden])')
   await row(page, 'item 2.md').click()
   await shows(page, 'item 2.md')
+  assert.equal(await page.locator(`${doc} .conflict`).isVisible(), false)
+  assert.deepEqual(await writes(page), [])
+  await page.locator('.tab', { hasText: 'note.md' }).click()
+  await page.click(`${doc} .conflict-keep`)
+  await page.waitForFunction(() => window.__mock.writes.length === 1)
   assert.deepEqual(await writes(page), [['C:\\Work\\Notes\\note.md', 'xfirst note\n']])
 })
 
-test('a slow save of the old file never lands in the new one', async () => {
+test('a slow save of one file never lands in another', async () => {
   const page = await open()
   await set(page, { delay: 700, openDelay: 300 })
   await page.keyboard.type('one ')
   await page.waitForFunction(() => window.__mock.calls.some((c) => c[0] === 'Save')) // autosave in flight
   await page.keyboard.type('two ')
   await row(page, 'item 2.md').click()
-  await page.locator('.note-rich').focus() // back in the old file while it is still saving
-  await page.keyboard.type('three ') // still saving the old file: belongs to it
-  await page.waitForFunction(() => window.__mock.calls.some((c) => c[0] === 'OpenFile'))
-  await page.locator('.note-rich').focus()
-  await page.keyboard.type('lost') // the file is changing: ignored, never written
+  await page.locator(`${doc} .note-rich`).focus() // back in the old file while the new one is on its way
+  await page.keyboard.type('three ') // belongs to the old file
   await shows(page, 'item 2.md')
-  await sleep(1800) // past any pending autosave
+  await page.keyboard.type('new ')
+  await sleep(2500) // past any pending autosave
   const all = await writes(page)
-  assert.ok(all.every(([path]) => path === 'C:\\Work\\Notes\\note.md'), JSON.stringify(all))
-  assert.equal(all.at(-1)[1], 'one two three first note\n')
-  assert.equal(await page.evaluate(() => window.__mock.files['C:\\Work\\Notes\\item 2.md']), '# Second\n\nbody\n')
-  assert.equal(await editorText(page), 'Second\n\nbody')
+  const last = (name) => all.filter(([path]) => path === `C:\\Work\\Notes\\${name}`).at(-1)[1]
+  assert.equal(last('note.md'), 'one two three first note\n')
+  assert.equal(last('item 2.md'), '# new Second\n\nbody\n')
+  assert.deepEqual([...new Set((await calls(page, 'Save')).map((c) => c[1]))], [1, 2])
 })
 
 test('quick clicks: the last one wins', async () => {
@@ -136,6 +137,7 @@ test('quick clicks: the last one wins', async () => {
   assert.equal(await page.title(), 'bread.md - Meadow')
   assert.equal(await editorText(page), 'Bread')
   assert.equal((await calls(page, 'OpenFile')).some((c) => c[1].endsWith('item 10.md')), false, 'superseded before it began')
+  assert.deepEqual(await page.locator('.tab-name').allInnerTexts(), ['note.md', 'bread.md'])
   assert.deepEqual(await saves(page), [])
 })
 
@@ -151,7 +153,7 @@ test('undo never brings the previous file back, formatted or raw', async () => {
   await row(page, 'item 10.md').click()
   await shows(page, 'item 10.md')
   for (let i = 0; i < 6; i++) await page.keyboard.press('Control+z')
-  assert.equal(await page.inputValue('#raw'), '# Tenth\n')
+  assert.equal(await page.inputValue(`${doc} .raw`), '# Tenth\n')
   await page.click('#view-formatted')
   await page.keyboard.press('Control+z')
   assert.equal(await editorText(page), 'Tenth')
@@ -163,21 +165,27 @@ test('a file that is gone leaves the current one', async () => {
   await row(page, 'item 2.md').click()
   await page.waitForSelector('#toast:has-text("no longer exists")')
   assert.equal(await page.title(), 'note.md - Meadow')
-  assert.equal(await page.locator('.note-rich').getAttribute('contenteditable'), 'true')
+  assert.equal(await page.locator(`${doc} .note-rich`).getAttribute('contenteditable'), 'true')
 })
 
-test('a blank document with text asks first', async () => {
+test('a blank document with text keeps its tab, and asks when it is closed', async () => {
   const blank = { path: '', name: 'Untitled', dir: '', isNew: true }
   const page = await open({ doc: blank })
+  await page.locator('.tab', { hasText: 'Untitled' }).click() // the folder map is in front at first
   await page.keyboard.type('draft')
   await row(page, 'item 2.md').click()
+  await shows(page, 'item 2.md')
+  assert.deepEqual(await page.locator('.tab-name').allInnerTexts(), ['Untitled', 'item 2.md'])
+  await page.locator('.tab', { hasText: 'Untitled' }).click()
+  await page.keyboard.press('Control+w')
+  assert.equal(await page.locator('#close-dialog p').innerText(), 'Save this document before closing?')
   await page.click('#close-dialog button[value="cancel"]')
-  assert.deepEqual(await calls(page, 'OpenFile'), [])
+  await sleep(200) // the dialog reports its answer on the next frame
   assert.equal(await editorText(page), 'draft')
-  await row(page, 'item 2.md').click()
-  assert.equal(await page.locator('#close-dialog p').innerText(), 'Save this document first?')
+  await page.keyboard.press('Control+w')
   await page.click('#close-dialog button[value="discard"]')
   await shows(page, 'item 2.md')
+  assert.deepEqual(await page.locator('.tab-name').allInnerTexts(), ['item 2.md'])
   assert.deepEqual(await writes(page), [])
 })
 

@@ -54,14 +54,14 @@ func TestOpenLinkMac(t *testing.T) {
 	write(t, filepath.Join(dir, "run.command"), "x")
 	write(t, filepath.Join(dir, "b.md"), "x")
 	for href, want := range map[string]string{
-		"Tool.app": "reveal", "folder.md": "reveal", "run.command": "reveal", "b.md": "spawn",
+		"Tool.app": "reveal", "folder.md": "reveal", "run.command": "reveal", "b.md": "tab",
 	} {
 		var got string
 		a := newApp(t.TempDir(), filepath.Join(dir, "a.md"))
-		a.host.spawn = func(string) error { got = "spawn"; return nil }
+		a.host.emit = func(string, ...any) { got = "tab" }
 		a.host.reveal = func(string) error { got = "reveal"; return nil }
 		a.host.browser = func(string) error { got = "browser"; return nil }
-		if msg := a.OpenLink(href); msg != "" || got != want {
+		if msg := a.OpenLink(1, href); msg != "" || got != want {
 			t.Errorf("%q: %q %q", href, msg, got)
 		}
 	}

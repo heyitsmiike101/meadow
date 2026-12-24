@@ -1,4 +1,5 @@
 // The folder sidebar. Folders are listed one level at a time, when expanded.
+import { keys } from './platform.js'
 
 const $ = (id) => document.getElementById(id)
 const MIN = 180
@@ -17,7 +18,7 @@ const CHEVRON = icon('tree-chevron', '<path d="M9 6l6 6-6 6"/>')
 const FOLDER = icon('tree-icon', '<path d="M4 20a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1z"/>')
 const FILE = icon('tree-icon', '<path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5"/>')
 
-export function createSidebar({ bridge, onOpen, onNewWindow, onLayout, focusEditor }) {
+export function createSidebar({ bridge, onOpen, onPin, onNewWindow, onMenu, onDrag, onMap, onRoot, onLayout, focusEditor }) {
   const pane = $('sidebar')
   const tree = $('side-tree')
   const handle = $('side-resize')
@@ -51,6 +52,7 @@ export function createSidebar({ bridge, onOpen, onNewWindow, onLayout, focusEdit
     root = result.path
     cursor = ''
     tree.scrollTop = 0
+    onRoot()
     await Promise.all([...expanded].filter((k) => k.startsWith(key(root) + separator(root))).map((k) => list(lists.get(k)?.path || k)))
     render()
     return true
@@ -145,8 +147,9 @@ export function createSidebar({ bridge, onOpen, onNewWindow, onLayout, focusEdit
 
   function render() {
     const listing = lists.get(key(root))
-    $('side-name').textContent = root ? listing?.name || root : 'No folder'
-    $('side-name').title = root
+    $('side-label').textContent = root ? listing?.name || root : 'No folder'
+    $('side-name').title = root ? `Map of ${root} (${keys('Ctrl+Shift+M')})` : ''
+    $('side-name').disabled = !root
     $('side-up').disabled = !listing?.parent
     $('side-empty').hidden = Boolean(root && listing?.entries.length)
     $('side-empty').textContent = !root ? 'Choose a folder to browse.' : listing?.error || 'No markdown files here.'
@@ -225,9 +228,15 @@ export function createSidebar({ bridge, onOpen, onNewWindow, onLayout, focusEdit
 
   toggleButton.addEventListener('mousedown', (e) => e.preventDefault()) // the editor keeps focus
   toggleButton.addEventListener('click', () => toggle())
+  const choose = async () => go(await bridge.PickFolder(root))
+  $('side-name').addEventListener('mousedown', (e) => e.preventDefault())
+  $('side-name').addEventListener('click', () => {
+    if (narrow.matches) setShown(false)
+    onMap()
+  })
   $('side-collapse').addEventListener('click', () => toggle(false))
   $('side-refresh').addEventListener('click', refresh)
-  $('side-choose').addEventListener('click', async () => go(await bridge.PickFolder(root)))
+  $('side-choose').addEventListener('click', choose)
   $('side-up').addEventListener('click', () => {
     const parent = lists.get(key(root))?.parent
     if (!parent) return
@@ -241,6 +250,20 @@ export function createSidebar({ bridge, onOpen, onNewWindow, onLayout, focusEdit
     if ((e.ctrlKey || e.metaKey) && !node.dataset.dir) return onNewWindow(node.dataset.path)
     focusRow(node)
     activate(node)
+  })
+  const fileRow = (e) => e.target.closest('[role="treeitem"]:not([data-dir])')
+  tree.addEventListener('dblclick', (e) => {
+    const node = fileRow(e)
+    if (node && !e.ctrlKey && !e.metaKey) onPin(node.dataset.path)
+  })
+  tree.addEventListener('contextmenu', (e) => {
+    const node = fileRow(e)
+    e.preventDefault()
+    if (node) onMenu(node.dataset.path, e.clientX, e.clientY)
+  })
+  tree.addEventListener('pointerdown', (e) => {
+    const node = fileRow(e)
+    if (node && e.pointerType !== 'touch') onDrag(e, node.dataset.path, node.querySelector('.tree-name').textContent)
   })
   tree.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault() }) // no autoscroll
   tree.addEventListener('auxclick', (e) => {
@@ -306,6 +329,9 @@ export function createSidebar({ bridge, onOpen, onNewWindow, onLayout, focusEdit
   return {
     toggle,
     refresh,
+    choose,
+    // the folder the map shows: the sidebar's, else the open file's
+    folder: () => root || fileDir,
     async init() {
       const prefs = await bridge.GetPrefs()
       open = Boolean(prefs.sidebarOpen)
@@ -318,12 +344,12 @@ export function createSidebar({ bridge, onOpen, onNewWindow, onLayout, focusEdit
     },
     // The window's document changed.
     setFile(path, dir) {
-      if (path === file) return
+      if ((path || '') === file) return
       file = path || ''
-      fileDir = dir || ''
+      fileDir = dir || fileDir
       cursor = ''
       if (!started || !shown) return
-      if (!root) show()
+      if (!root) { if (file) show() }
       else {
         mark()
         reveal()

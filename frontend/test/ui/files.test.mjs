@@ -8,23 +8,23 @@ test('conflict: bar, then Keep mine forces the save', async () => {
   const page = await h.open('mine\n')
   await page.evaluate(() => { window.__mock.disk = 'theirs\n' })
   await page.keyboard.type('x')
-  await page.waitForSelector('#conflict:not([hidden])')
+  await page.waitForSelector('.conflict:not([hidden])')
   assert.equal(await page.locator('#save-state').innerText(), 'Not saved')
   await page.keyboard.type('y')
   await sleep(1100)
   assert.equal((await calls(page, 'Save')).length, 1, 'no more autosaves while in conflict')
-  await page.click('#conflict-keep')
+  await page.click('.conflict-keep')
   assert.equal(await nextSave(page), 'xymine\n')
-  await page.waitForSelector('#conflict', { state: 'hidden' })
+  await page.waitForSelector('.conflict', { state: 'hidden' })
 })
 
 test('conflict: Load the disk version', async () => {
   const page = await h.open('mine\n')
   await page.keyboard.type('x')
   await page.evaluate(() => window.__mock.external('theirs\n'))
-  await page.waitForSelector('#conflict:not([hidden])')
+  await page.waitForSelector('.conflict:not([hidden])')
   assert.deepEqual(await calls(page, 'Reload'), [], 'unsaved edits: Go must not adopt the disk content')
-  await page.click('#conflict-load')
+  await page.click('.conflict-load')
   await page.waitForSelector('.note-rich p:text("theirs")')
   await sleep(1100)
   assert.deepEqual(await saves(page), [])
@@ -33,18 +33,21 @@ test('conflict: Load the disk version', async () => {
 test('an outside change with no local edits reloads quietly and keeps the place', async () => {
   const doc = Array.from({ length: 200 }, (_, i) => `Line ${i}`).join('\n\n') + '\n'
   const page = await h.open(doc)
-  await page.locator('#scroll').evaluate((n) => { n.scrollTop = 1500 })
+  await page.locator('.scroll').evaluate((n) => { n.scrollTop = 1500 })
   await page.evaluate((t) => window.__mock.external(t), doc.replace('Line 0', 'Changed outside'))
   await page.waitForSelector('.note-rich p:text("Changed outside")')
-  assert.ok(Math.abs(await page.locator('#scroll').evaluate((n) => n.scrollTop) - 1500) < 40)
-  assert.equal(await page.locator('#conflict').isVisible(), false)
+  assert.ok(Math.abs(await page.locator('.scroll').evaluate((n) => n.scrollTop) - 1500) < 40)
+  assert.equal(await page.locator('.conflict').isVisible(), false)
   assert.deepEqual(await saves(page), [])
 })
 
 test('closing flushes pending edits, then confirms', async () => {
   const page = await h.open('text\n')
   await page.keyboard.type('last ')
-  await page.keyboard.press('Control+w')
+  await page.keyboard.press('Control+w') // closes the tab, saving it
+  await page.waitForFunction(() => window.__mock.calls.some((c) => c[0] === 'CloseFile'))
+  await page.locator('.tab').waitFor({ state: 'detached' })
+  await page.keyboard.press('Control+w') // nothing open: closes the window
   await page.waitForFunction(() => window.__mock.calls.some((c) => c[0] === 'ConfirmClose'))
   assert.deepEqual(await saves(page), ['last text\n'])
 })
@@ -61,7 +64,7 @@ test('closing while the save fails does not confirm', async () => {
   await page.evaluate(() => { window.__mock.disk = 'other\n' })
   await page.keyboard.type('x')
   await page.evaluate(() => window.__mock.emit('app:closing'))
-  await page.waitForSelector('#conflict:not([hidden])')
+  await page.waitForSelector('.conflict:not([hidden])')
   await sleep(300)
   assert.deepEqual(await calls(page, 'ConfirmClose'), [])
 })
@@ -77,7 +80,7 @@ test('a blank document does not autosave; Ctrl+S is Save as', async () => {
   assert.equal(await page.locator('#save-state').innerText(), 'Not saved')
   await page.keyboard.press('Control+s')
   await page.waitForFunction(() => document.title === 'Saved.md - Meadow')
-  assert.equal((await calls(page, 'SaveAs'))[0][1], 'new note\n')
+  assert.equal((await calls(page, 'SaveAs'))[0][2], 'new note\n')
   await page.keyboard.type('!')
   assert.equal(await nextSave(page), 'new note!\n')
 })
@@ -108,25 +111,29 @@ test('read only: chip, no editing in either view', async () => {
   assert.equal(await page.locator('li[data-checked] input').isChecked(), false)
   await page.click('#view-raw')
   await page.keyboard.type('zzz')
-  assert.equal(await page.inputValue('#raw'), '- [ ] locked\n')
+  assert.equal(await page.inputValue('.raw'), '- [ ] locked\n')
   await sleep(1000)
   assert.deepEqual(await saves(page), [])
 })
 
 test('an error is shown in the middle and nothing is written', async () => {
   const page = await h.open('', { error: 'This file is not text.' })
-  assert.equal(await page.locator('#message').innerText(), 'This file is not text.')
+  assert.equal(await page.locator('.message').innerText(), 'This file is not text.')
   await page.keyboard.press('Control+s')
   await page.evaluate(() => window.__mock.emit('app:closing'))
   await page.waitForFunction(() => window.__mock.calls.some((c) => c[0] === 'ConfirmClose'))
   assert.deepEqual(await calls(page, 'Save'), [])
 })
 
-test('doc:replaced swaps the document in', async () => {
+test('doc:open: the file takes the place of the untouched blank document', async () => {
   const page = await h.open('', blank)
-  await page.evaluate(() => window.__mock.emit('doc:replaced', { path: 'C:\\n\\b.md', name: 'b.md', text: '# Opened\n', readOnly: false, error: '', isNew: false }))
+  await page.evaluate(() => {
+    window.__mock.files['C:\\n\\b.md'] = '# Opened\n'
+    window.__mock.emit('doc:open', 'C:\\n\\b.md')
+  })
   await page.waitForSelector('.note-rich h1:text("Opened")')
   assert.equal(await page.title(), 'b.md - Meadow')
+  assert.equal(await page.locator('.tab').count(), 1)
 })
 
 test('hostile markdown runs nothing', async () => {
@@ -165,7 +172,7 @@ test('typing while a reload is in flight: the conflict holds, closing never writ
   await page.keyboard.type('x')
   await sleep(1100)
   assert.deepEqual(await calls(page, 'Save'), [], 'no autosave while the reload is in flight')
-  await page.waitForSelector('#conflict:not([hidden])')
+  await page.waitForSelector('.conflict:not([hidden])')
   await page.evaluate(() => window.__mock.emit('app:closing'))
   await sleep(300)
   assert.deepEqual(await calls(page, 'Save'), [])

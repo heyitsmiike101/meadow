@@ -45,11 +45,11 @@ def days_left(today, frost):  # rough guess
 for (const [width, height] of [[1000, 800], [1920, 1080], [480, 800], [3440, 1440]]) {
   test(`layout at ${width}x${height}`, async () => {
     const page = await h.open(SAMPLE, { name: 'garden.md' }, { width, height })
-    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.getElementById('scroll').scrollWidth <= document.getElementById('scroll').clientWidth)
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('.scroll').scrollWidth <= document.querySelector('.scroll').clientWidth)
     assert.ok(await fits(), 'no sideways scroll')
     const more = await page.locator('#more').boundingBox()
     assert.ok(more.x + more.width <= width)
-    const column = await page.locator('#editor').boundingBox()
+    const column = await page.locator('.editor').boundingBox()
     assert.ok(column.width <= 948)
     if (width === 3440) return
     await page.screenshot({ path: `${out}formatted-${width}x${height}.png` })

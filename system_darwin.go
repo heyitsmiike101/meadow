@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,10 +34,17 @@ func platformOptions(o *options.App, app *App) {
 	o.Menu = macMenu(app)
 	o.Mac = &mac.Options{
 		Appearance: mac.NSAppearanceNameDarkAqua,
-		// The title bar shows the window's background colour.
-		TitleBar:   &mac.TitleBar{TitlebarAppearsTransparent: true},
+		TitleBar:   mac.TitleBarDefault(),
 		About:      &mac.AboutInfo{Title: "Meadow", Message: "Markdown editor"},
 		OnFileOpen: app.openFromSystem,
+	}
+	// Wails opens the window with this size for the page, but reports, and so we save, the size with
+	// the title bar. Without this the window would grow by a title bar at every start.
+	o.OnStartup = func(ctx context.Context) {
+		if o.WindowStartState == options.Normal {
+			wr.WindowSetSize(ctx, o.Width, o.Height)
+		}
+		app.startup(ctx)
 	}
 }
 
@@ -50,12 +58,13 @@ func macMenu(app *App) *menu.Menu {
 	m := menu.NewMenu()
 	m.Append(menu.AppMenu())
 	file := m.AddSubmenu("File")
+	file.AddText("New", keys.CmdOrCtrl("n"), send("newFile"))
 	file.AddText("Open…", keys.CmdOrCtrl("o"), send("open"))
 	file.AddText("Save", keys.CmdOrCtrl("s"), send("save"))
 	file.AddText("Save As…", keys.Combo("s", keys.CmdOrCtrlKey, keys.ShiftKey), send("saveAs"))
 	file.AddSeparator()
-	// Quit runs the same save handshake as the close button and Cmd+Q.
-	file.AddText("Close", keys.CmdOrCtrl("w"), func(*menu.CallbackData) { app.host.quit() })
+	// Closes the tab; the frontend closes the window after the last one.
+	file.AddText("Close", keys.CmdOrCtrl("w"), send("closeTab"))
 	m.Append(menu.EditMenu())
 	return m
 }

@@ -16,12 +16,30 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
+// newWindowFlag keeps a launch from handing its file to the running window.
+const newWindowFlag = "--new-window"
+
 // argPath returns the absolute path of the file named on the command line.
-// macOS adds a -psn_ process number to apps it launches; that is not a file.
-func argPath(args []string) string {
-	for _, arg := range args[min(1, len(args)):] {
-		if arg == "" || strings.HasPrefix(arg, "-psn_") {
+func argPath(args []string) string { return launchPath(args[min(1, len(args)):], "") }
+
+// launchPath is the file named by a launch's arguments, or "". dir is that
+// launch's working directory, "" for our own. macOS adds a -psn_ process number
+// to apps it launches; that is not a file.
+func launchPath(args []string, dir string) string {
+	for _, arg := range args {
+		if arg == "" || arg == newWindowFlag || strings.HasPrefix(arg, "-psn_") {
 			continue
+		}
+		if dir != "" && !filepath.IsAbs(arg) {
+			vol := filepath.VolumeName(arg)
+			switch rest := arg[len(vol):]; {
+			case vol == "" && rest != "" && os.IsPathSeparator(rest[0]): // \x: the root of dir's drive
+				arg = filepath.VolumeName(dir) + rest
+			case vol == "":
+				arg = filepath.Join(dir, arg)
+			case strings.EqualFold(vol, filepath.VolumeName(dir)): // C:x
+				arg = filepath.Join(dir, rest)
+			}
 		}
 		abs, err := filepath.Abs(arg)
 		if err != nil {

@@ -38,7 +38,7 @@ test('Control with a letter is left to text editing', async () => {
   await page.keyboard.press('Control+o')
   await page.keyboard.press('Control+w')
   await sleep(100)
-  assert.equal((await calls(page, 'OpenDialog')).length, 0)
+  assert.equal((await calls(page, 'PickFile')).length, 0)
   assert.equal((await calls(page, 'ConfirmClose')).length, 0)
 })
 
@@ -46,10 +46,10 @@ test('a menu item and its key do the thing once', async () => {
   const page = await open('one\n')
   await page.keyboard.press('Meta+o')
   await page.evaluate(() => window.__mock.emit('menu', 'open'))
-  assert.equal((await calls(page, 'OpenDialog')).length, 1)
+  assert.equal((await calls(page, 'PickFile')).length, 1)
   await sleep(600)
   await page.evaluate(() => window.__mock.emit('menu', 'open'))
-  assert.equal((await calls(page, 'OpenDialog')).length, 2)
+  assert.equal((await calls(page, 'PickFile')).length, 2)
 })
 
 test('the folder sidebar works with / paths', async () => {
@@ -77,12 +77,14 @@ test('a file sent while the first answer is on its way stays on screen', async (
         const first = m.api.GetInitial
         m.api.GetInitial = async () => {
           const blank = await first()
-          m.emit('doc:replaced', { path: '/n/sent.md', name: 'sent.md', dir: '/n', text: 'sent by the system\n', readOnly: false, error: '' })
+          m.files['/n/sent.md'] = 'sent by the system\n'
+          m.emit('doc:open', '/n/sent.md')
           return blank
         }
       },
     })
   })
-  assert.match(await page.locator('.note-rich').innerText(), /sent by the system/)
+  await page.locator('.note-rich', { hasText: 'sent by the system' }).waitFor()
+  assert.equal(await page.locator('.tab').count(), 1)
   assert.equal(await page.title(), 'sent.md - Meadow')
 })

@@ -46,12 +46,32 @@ func listDir(path string) Listing {
 	} else {
 		out.Name = path // a drive or share root
 	}
-	// ReadDir returns what it could read along with the error.
-	list, err := os.ReadDir(path)
-	if err != nil && len(list) == 0 {
+	list, err := folderEntries(path)
+	if err != nil {
 		out.Error = "Cannot read this folder."
 		return out
 	}
+	for _, e := range list {
+		out.Entries = append(out.Entries, e.Entry)
+	}
+	return out
+}
+
+type listedEntry struct {
+	Entry
+	info os.FileInfo // from the listing: a link's own, not its target's
+}
+
+// folderEntries is what the sidebar and the map show of one folder: folders and
+// markdown files, without dot names, node_modules and hidden or system entries.
+// Folders come first. Only the listing is read.
+func folderEntries(path string) ([]listedEntry, error) {
+	// ReadDir returns what it could read along with the error.
+	list, err := os.ReadDir(path)
+	if err != nil && len(list) == 0 {
+		return nil, err
+	}
+	var out []listedEntry
 	for _, e := range list {
 		name := e.Name()
 		if strings.HasPrefix(name, ".") {
@@ -61,16 +81,17 @@ func listDir(path string) Listing {
 		if err != nil {
 			continue
 		}
-		hidden, dir := entryInfo(filepath.Join(path, name), info)
+		full := filepath.Join(path, name)
+		hidden, dir := entryInfo(full, info)
 		if hidden {
 			continue
 		}
 		if dir && strings.EqualFold(name, "node_modules") || !dir && !isMarkdown(name) {
 			continue
 		}
-		out.Entries = append(out.Entries, Entry{Name: name, Path: filepath.Join(path, name), Dir: dir})
+		out = append(out, listedEntry{Entry{Name: name, Path: full, Dir: dir}, info})
 	}
-	slices.SortFunc(out.Entries, func(x, y Entry) int {
+	slices.SortFunc(out, func(x, y listedEntry) int {
 		if x.Dir != y.Dir {
 			if x.Dir {
 				return -1
@@ -79,7 +100,7 @@ func listDir(path string) Listing {
 		}
 		return naturalCompare(x.Name, y.Name)
 	})
-	return out
+	return out, nil
 }
 
 // naturalCompare ignores case and orders runs of digits by value: 2 before 10.
@@ -117,35 +138,12 @@ func digits(s string) (n int) {
 // PickFolder asks for a folder; "" if cancelled.
 func (a *App) PickFolder(start string) string {
 	if start == "" {
-		start = a.docDir()
+		a.mu.Lock()
+		id := a.active
+		a.mu.Unlock()
+		start, _ = a.docDir(id)
 	}
 	return a.host.pickFolder(start)
-}
-
-// OpenFile makes path this window's document. On failure the returned Doc has
-// only an error and the current document stays.
-func (a *App) OpenFile(path string) Doc {
-	if !filepath.IsAbs(path) || !isMarkdown(path) {
-		return Doc{Error: "Only markdown files can be opened here."}
-	}
-	path = filepath.Clean(path)
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.dirty {
-		return Doc{Error: "Not opened: the current document has unsaved changes."}
-	}
-	d, doc := loadDocument(path, a.recoveryDir())
-	if !d.exists {
-		if doc.Error == "" {
-			doc.Error = "The file no longer exists."
-		}
-		return Doc{Error: doc.Error}
-	}
-	a.doc, a.dirty, a.notified = d, false, [32]byte{}
-	a.jsAsks.Store(false)
-	a.warnStale()
-	a.host.setTitle(windowTitle(path))
-	return doc
 }
 
 // OpenWindow opens path in a new Meadow; it returns an error text or "".

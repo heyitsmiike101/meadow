@@ -45,7 +45,7 @@ test('toolbar: Link and Img', async () => {
   await page.fill('#link-url', 'pics/a.png')
   await page.keyboard.press('Enter')
   assert.match(await nextSave(page, 2), /!\[\]\(pics\/a\.png\)/)
-  assert.equal(await page.locator('.note-rich img:not(.ProseMirror-separator)').getAttribute('src'), '/local-image?src=pics%2Fa.png')
+  assert.equal(await page.locator('.note-rich img:not(.ProseMirror-separator)').getAttribute('src'), '/local-image?doc=1&src=pics%2Fa.png')
 })
 
 test('shortcuts: Ctrl+B, Ctrl+E, Ctrl+Shift+digit, Ctrl+K refuses javascript:', async () => {

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -18,7 +19,7 @@ var imageTypes = map[string]string{
 }
 
 // assetHandler serves what is not a plain file in frontend/dist: the diagram library, kept compressed, and local images.
-func assetHandler(docDir func() string) http.Handler {
+func assetHandler(docDir func(id int) (string, bool)) http.Handler {
 	images := imageHandler(docDir)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/mermaid.js" {
@@ -41,14 +42,24 @@ func assetHandler(docDir func() string) http.Handler {
 	})
 }
 
-// imageHandler serves /local-image?src=... for images the document refers to.
-func imageHandler(docDir func() string) http.Handler {
+// imageHandler serves /local-image?doc=<id>&src=... for images that open document refers to.
+func imageHandler(docDir func(id int) (string, bool)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/local-image" || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
 			http.NotFound(w, r)
 			return
 		}
-		path, err := resolveLocal(r.URL.Query().Get("src"), docDir())
+		id, err := strconv.Atoi(r.URL.Query().Get("doc"))
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		dir, ok := docDir(id)
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		path, err := resolveLocal(r.URL.Query().Get("src"), dir)
 		if err != nil {
 			http.Error(w, "blocked", http.StatusForbidden)
 			return

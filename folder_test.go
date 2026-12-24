@@ -68,27 +68,19 @@ func TestOpenFile(t *testing.T) {
 	write(t, filepath.Join(dir, "x.txt"), "x")
 	mkdir(t, filepath.Join(dir, "folder.md"))
 	a, _ := testApp(t, one)
-	var title string
-	a.host.setTitle = func(s string) { title = s }
 	a.GetInitial()
 
-	a.SetDirty(true)
-	if d := a.OpenFile(two); d.Error == "" || d.Path != "" || a.doc.path != one {
-		t.Fatalf("dirty: %+v", d)
-	}
-	a.SetDirty(false)
+	a.SetDirty(1, true)
 	for _, bad := range []string{filepath.Join(dir, "x.txt"), filepath.Join(dir, "folder.md"), filepath.Join(dir, "none.md"), "two.md", ""} {
-		if d := a.OpenFile(bad); d.Error == "" || d.Path != "" || a.doc.path != one {
+		if d := a.OpenFile(bad); d.Error == "" || d.Path != "" || d.ID != 0 || len(a.docs) != 1 {
 			t.Fatalf("%q: %+v", bad, d)
 		}
 	}
-	a.notified = [32]byte{1}
-	a.jsAsks.Store(true)
 	d := a.OpenFile(two)
-	if d.Error != "" || d.Text != "two" || d.Path != two || title != "two.md - Meadow" || a.notified != [32]byte{} || a.jsAsks.Load() {
-		t.Fatalf("%+v %q", d, title)
+	if d.Error != "" || d.Text != "two" || d.Path != two || d.ID != 2 || d.Already {
+		t.Fatalf("%+v", d)
 	}
-	if r := a.Save("changed", false); !r.OK || read(t, two) != "changed" || read(t, one) != "one" {
+	if r := a.Save(d.ID, "changed", false); !r.OK || read(t, two) != "changed" || read(t, one) != "one" || !a.docs[1].dirty {
 		t.Fatalf("%+v", r)
 	}
 }
@@ -111,6 +103,7 @@ func TestPickFolderStartsBesideTheDocument(t *testing.T) {
 	write(t, path, "a")
 	a, _ := testApp(t, path)
 	a.host.pickFolder = func(start string) string { return start }
+	a.GetInitial()
 	if got := a.PickFolder(""); got != filepath.Dir(path) {
 		t.Fatal(got)
 	}
@@ -151,7 +144,7 @@ func TestCancelClose(t *testing.T) {
 	a.GetInitial()
 	a.beforeClose()
 	a.CancelClose()
-	if r := a.Save("b", false); !r.OK {
+	if r := a.Save(1, "b", false); !r.OK {
 		t.Fatalf("%+v", r)
 	}
 	time.Sleep(200 * time.Millisecond)
@@ -166,7 +159,7 @@ func TestCancelClose(t *testing.T) {
 	a.GetInitial()
 	a.beforeClose()
 	write(t, path, "theirs")
-	a.Save("mine", false)
+	a.Save(1, "mine", false)
 	a.CancelClose()
 	wait(t, f.asked)
 }
@@ -179,12 +172,12 @@ func TestHungSaveCanStillBeClosed(t *testing.T) {
 	a.closeWait, a.saveWait = 50*time.Millisecond, 200*time.Millisecond
 	a.GetInitial()
 	release, done := make(chan struct{}), make(chan struct{})
-	a.doc.open = func(p string, flag int) (fileHandle, error) {
+	a.docs[1].doc.open = func(p string, flag int) (fileHandle, error) {
 		<-release
 		return openOSFile(p, flag)
 	}
 	a.beforeClose()
-	go func() { a.Save("b", false); close(done) }()
+	go func() { a.Save(1, "b", false); close(done) }()
 	select {
 	case <-f.asked:
 	case <-time.After(3 * time.Second):

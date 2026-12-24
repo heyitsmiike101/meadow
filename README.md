@@ -12,7 +12,10 @@ the system, so nothing else is bundled.
 - Autosaves about a second after you stop typing. Only the blocks you change are rewritten; encoding, BOM and line
   endings are kept. Opening and closing a file writes nothing.
 - If another program changes the file, it reloads it, or asks which version to keep when you have unsaved edits.
-- Folder sidebar (collapsed on first run): folders and markdown files. A click opens here, Ctrl/Cmd+click in a new window.
+- Tabs, and a left/right split. A click in the sidebar shows a file in a preview tab (italic); double-click or edit to keep
+  it. Drag a file or tab to either side to split, or right-click it. A dot on a tab means not saved yet.
+- Folder sidebar (collapsed on first run): folders and markdown files. Ctrl/Cmd+click opens a new window.
+- Folder map: click the folder name at the top of the sidebar to see the whole folder and pick a file.
 - Links open with Ctrl/Cmd+click. HTML in a document is shown as text, never rendered.
 
 ## Windows
@@ -40,7 +43,8 @@ Downloads. To make it the default: select a `.md` file in Finder > **Get Info** 
 **Change All**.
 
 To test on a Mac: `go test ./...`, then in `frontend` `npm ci && npm test`. In the app, check: double-click a `.md`
-file (app closed, and already open); Cmd+C, V, X, A, Z; Cmd+O, S, Shift+S, W, Q and the File menu (each acts once);
+file (app closed, and already open); Cmd+C, V, X, A, Z; Cmd+O, N, S, Shift+S, W, Q and the File menu (each acts once);
+drag a tab and a sidebar file to either side;
 close with unsaved typing; Control+Shift+4 for a to-do; Cmd+click a link; the folder sidebar; Copy on a code block.
 
 ## Shortcuts
@@ -48,7 +52,12 @@ close with unsaved typing; Control+Shift+4 for a to-do; Cmd+click a link; the fo
 |---|---|---|
 | Ctrl+O / Ctrl+S / Ctrl+Shift+S | Cmd+O / Cmd+S / Cmd+Shift+S | Open / save now / save as |
 | Ctrl+Shift+E | Cmd+Shift+E | Show or hide the folder sidebar |
-| Ctrl+W | Cmd+W | Close |
+| Ctrl+N | Cmd+N | New document |
+| Ctrl+W | Cmd+W | Close the tab; with none open, the window |
+| Ctrl+Tab / Ctrl+Shift+Tab | Control+Tab / Control+Shift+Tab | Next / previous tab |
+| Ctrl+\\ | Cmd+\\ | Move the tab to the other side |
+| Ctrl+1 / Ctrl+2 | Cmd+1 / Cmd+2 | Go to the left / right side |
+| Ctrl+Shift+M | Cmd+Shift+M | Folder map |
 | Ctrl+F, then Enter / Shift+Enter | Cmd+F | Find, next / previous |
 | Ctrl+/ | Cmd+/ | Formatted / raw |
 | Ctrl+B / I / Shift+X / E | Cmd+B / I / Shift+X / E | Bold / italic / strikethrough / inline code |

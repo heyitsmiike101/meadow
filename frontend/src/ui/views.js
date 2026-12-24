@@ -11,10 +11,11 @@ const el = (tag, cls, text) => {
 
 const RAW_LABELS = { frontmatter: 'Properties', html: 'HTML', math: 'Math', footnote: 'Footnote', refdef: 'Link reference' }
 
-export function imageUrl(src) {
+// Local pictures are found from the folder of the document `doc`.
+export function imageUrl(src, doc) {
   if (!src) return ''
   if (/^(https:|data:image\/)/i.test(src) || src.startsWith('/local-image?')) return src
-  return '/local-image?src=' + encodeURIComponent(src)
+  return `/local-image?doc=${doc}&src=${encodeURIComponent(src)}`
 }
 
 function codeBlock(node, view, getPos) {
@@ -78,7 +79,7 @@ function rawBlock(node) {
   }
 }
 
-function image(node) {
+const image = (doc) => (node) => {
   const { src, alt, title } = node.attrs
   const dom = el('span')
   const img = el('img')
@@ -87,9 +88,9 @@ function image(node) {
   img.addEventListener('error', () => {
     dom.replaceChildren(el('span', 'img-broken', alt || src || 'Image'))
   })
-  img.src = imageUrl(src)
+  img.src = imageUrl(src, doc)
   dom.append(img)
   return { dom, ignoreMutation: () => true }
 }
 
-export const nodeViews = { codeBlock, rawBlock, image }
+export const nodeViewsFor = (doc) => ({ codeBlock, rawBlock, image: image(doc) })

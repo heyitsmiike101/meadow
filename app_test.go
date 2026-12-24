@@ -12,6 +12,9 @@ import (
 type fakeHost struct {
 	mu     sync.Mutex
 	events []string
+	opened []string // doc:open paths
+	ids    []int    // doc:external ids
+	fronts int
 	quit   chan struct{}
 	asked  chan string
 	answer bool
@@ -22,12 +25,18 @@ func testApp(t *testing.T, path string) (*App, *fakeHost) {
 	f := &fakeHost{quit: make(chan struct{}, 4), asked: make(chan string, 4)}
 	a := newApp(t.TempDir(), path)
 	a.host = host{
-		emit: func(name string, _ ...any) {
+		emit: func(name string, data ...any) {
 			f.mu.Lock()
 			f.events = append(f.events, name)
+			switch name {
+			case "doc:open":
+				f.opened = append(f.opened, data[0].(string))
+			case "doc:external":
+				f.ids = append(f.ids, data[0].(int))
+			}
 			f.mu.Unlock()
 		},
-		setTitle: func(string) {},
+		front:    func() { f.fronts++ },
 		quit:     func() { f.quit <- struct{}{} },
 		confirm:  func(m string) bool { f.asked <- m; return f.answer },
 		alert:    func(string) {},
@@ -84,7 +93,7 @@ func TestClose(t *testing.T) {
 	a.GetInitial()
 	a.beforeClose()
 	write(t, path, "theirs")
-	if r := a.Save("mine", false); !r.Conflict {
+	if r := a.Save(1, "mine", false); !r.Conflict {
 		t.Fatalf("%+v", r)
 	}
 	wait(t, f.asked)
@@ -109,7 +118,7 @@ func TestBlankWithTextWaitsForTheUser(t *testing.T) {
 	t.Parallel()
 	a, f := testApp(t, "")
 	a.GetInitial()
-	a.SetDirty(true)
+	a.SetDirty(1, true)
 	if !a.beforeClose() || !a.beforeClose() {
 		t.Fatal("must wait")
 	}
@@ -134,7 +143,7 @@ func TestStaleRecoveryAlert(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.GetInitial()
-	a.Reload()
+	a.Reload(1)
 	m := <-alerts
 	kept := m[strings.LastIndex(m, "\n")+1:]
 	if data, err := os.ReadFile(kept); err != nil || string(data) != "lost" {
@@ -158,13 +167,13 @@ func TestSaveAsAndOpen(t *testing.T) {
 	dir := t.TempDir()
 	old := filepath.Join(dir, "old.md")
 	write(t, old, "caf\xE9\r\n")
-	a, f := testApp(t, old)
+	a, _ := testApp(t, old)
 
-	if d := a.SaveAs("x"); d.Path != old || d.Error != "" || d.Text != "x" {
+	if d := a.SaveAs(1, "x"); d.Path != old || d.Error != "" || d.Text != "x" {
 		t.Fatalf("cancel: %+v", d)
 	}
 	a.host.saveFile = func(string, string) string { return filepath.Join(dir, "copy") }
-	d := a.SaveAs("café 😀\n")
+	d := a.SaveAs(1, "café 😀\n")
 	if d.Error != "" || d.Path != filepath.Join(dir, "copy.md") || read(t, d.Path) != "café 😀\r\n" || read(t, old) != "caf\xE9\r\n" {
 		t.Fatalf("%+v", d)
 	}
@@ -173,18 +182,20 @@ func TestSaveAsAndOpen(t *testing.T) {
 	write(t, bin, "a\x00b")
 	a, _ = testApp(t, bin)
 	a.host.saveFile = func(string, string) string { return bin }
-	if d := a.SaveAs("x"); d.Error == "" || read(t, bin) != "a\x00b" {
+	if d := a.SaveAs(1, "x"); d.Error == "" || read(t, bin) != "a\x00b" {
 		t.Fatalf("lossy file overwritten: %+v", d)
 	}
 
-	a, f = testApp(t, "")
-	a.host.openFile = func(string) string { return old }
-	spawned := 0
-	a.host.spawn = func(string) error { spawned++; return nil }
-	a.OpenDialog()
-	a.OpenDialog()
-	if f.count("doc:replaced") != 1 || spawned != 1 {
-		t.Fatalf("replaced %d spawned %d", f.count("doc:replaced"), spawned)
+	// Whatever the Open dialog returns can be opened, markdown or not.
+	txt := filepath.Join(dir, "notes.txt")
+	write(t, txt, "plain")
+	a, _ = testApp(t, "")
+	a.host.openFile = func(string) string { return txt }
+	if d := a.OpenFile(txt); d.Error == "" {
+		t.Fatal("not asked for")
+	}
+	if d := a.OpenFile(a.PickFile(1)); d.Error != "" || d.Text != "plain" {
+		t.Fatalf("%+v", d)
 	}
 }
 
@@ -206,11 +217,11 @@ func TestExternalChangeReportedOnce(t *testing.T) {
 	if f.count("doc:external") != 1 {
 		t.Fatal(f.count("doc:external"))
 	}
-	if d := a.Reload(); d.Text != "two two" {
+	if d := a.Reload(1); d.Text != "two two" {
 		t.Fatalf("%+v", d)
 	}
 	os.Remove(path)
-	if d := a.Reload(); d.Error == "" || d.IsNew {
+	if d := a.Reload(1); d.Error == "" || d.IsNew {
 		t.Fatalf("deleted: %+v", d)
 	}
 }

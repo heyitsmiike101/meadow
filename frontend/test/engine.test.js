@@ -201,6 +201,13 @@ test('editing inside a quote', () => {
   assert.equal(write(replace(load(text), 'y', 'z')), text.replace('y', 'z'));
 });
 
+test('a list that skips numbers keeps them', () => {
+  const doc = load('4. a\n\ntext\n\n19. b\n20. c\n22. d\n38. e\n');
+  assert.equal(write(replace(doc, 'c', 'C')), '4. a\n\ntext\n\n19. b\n20. C\n22. d\n38. e\n');
+  assert.equal(write(remove(doc, nodesOf(doc, 'listItem')[2])), '4. a\n\ntext\n\n19. b\n22. d\n38. e\n');
+  assert.equal(write(replace(load('1. a\n2. b\n2. c\n'), 'a', 'A')), '1. A\n2. b\n2. c\n');
+});
+
 test('ordered numbers are kept when consistent and renumbered when not', () => {
   const text = '3. c\n4. d\n5. e\n';
   const doc = load(text);

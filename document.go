@@ -18,6 +18,8 @@ const maxFileSize = 20 << 20
 
 // Doc is what the frontend sees of a document.
 type Doc struct {
+	ID       int    `json:"id"`      // the open document; 0 if none
+	Already  bool   `json:"already"` // OpenFile: it was open before
 	Path     string `json:"path"`
 	Name     string `json:"name"`
 	Dir      string `json:"dir"`
